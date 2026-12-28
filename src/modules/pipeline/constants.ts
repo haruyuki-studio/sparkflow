@@ -147,8 +147,6 @@ export const DEFAULT_POLL_INTERVAL_MS = 1000;
 /** 单段上游调用上限：超时给明确时长，不无限等待（PRD SHOULD）。 */
 export const STAGE_TIMEOUT_MS = 5 * 60 * 1000;
 
-/** 四方连续接缝落差阈值（docs/design/workbench.md §8.4、docs/prd/05-validation.md）。 */
-export const SEAM_RATIO_THRESHOLD = 1.3;
 
 /** 执行链路的失败类别（写进 `run.error.code` / `run_stage.error.code`）。 */
 export const PIPELINE_ERROR_CODES = {
