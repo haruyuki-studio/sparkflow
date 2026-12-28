@@ -5,7 +5,6 @@
  * 段的 `key` 与 `name` 是契约（AC-04-1 要求逐字一致），所以两者都在这里登记，
  * 页面、worker 与用例都从这里取，不在别处写死（AGENTS.md 硬性规则 1）。
  */
-import type { AssetKind } from "@/modules/asset/schema";
 import type { TaskPurpose } from "@/modules/task/schema";
 
 export const STAGE_KEYS = [
@@ -63,20 +62,6 @@ export const PURPOSE_STAGE_KEYS: Record<TaskPurpose, readonly [StageKey, StageKe
   white: ["read", "weave", "fiber", "emit"],
   seamless: ["read", "tile", "seamcheck", "emit"],
   scene: ["read", "scene", "enlight", "emit"],
-};
-
-/**
- * 每种用途拿哪一份素材当出图输入：`read` 段据此检查素材齐不齐，
- * 缺了就当场失败并说清缺什么，而不是拿空白图去跑上游。
- *
- * 完整的输入组合（贴图合成要图案源图 + 场景底图这类）归后续节点的参数化路径，
- * 这里只登记「必须有哪一份」，多出来的素材一并读取备用。
- */
-export const PURPOSE_PRIMARY_ASSET_ROLE: Record<TaskPurpose, AssetKind> = {
-  compose: "motif",
-  white: "white",
-  seamless: "motif",
-  scene: "motif",
 };
 
 /** 一段执行的固定段数：界面上的进度始终是 n/4（PRD MUST 5）。 */

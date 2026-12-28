@@ -2,9 +2,9 @@
  * 四段的默认处理器：`read` 读素材，中间段出图，`selfcheck`/`seamcheck` 只做落盘前预检，
  * `emit` 交出成品图（落盘由 worker 做，见 `artifact.ts`）。
  *
- * 处理器是替换点：后续节点在这里换成「每条用途一套参数」的真实路径（输入组合、提示词模板、
- * 参数映射），本节点只保证骨架跑得通、每段成败独立、日志与失败原因可读。
- *
+ * 每条用途走 `paths.ts` 里的一条路径：输入素材组合、提示词模板、参数映射与输出规格都从
+ * 那张表取，这里只按段的 key 组织「读素材 / 出图 / 预检 / 交成品」四类动作。
+ * 四方连续的 `tile` 段出图后再折一次首末列（`tiling.ts`），成品才是真的可平铺图。
  * `selfcheck` / `seamcheck` 不写 `check_result`、不占五项自检的名额（PRD MUST 9）：
  * 它们是落盘前的预检，只写自己这一段的日志。
  */
@@ -15,9 +15,11 @@ import { compressForReferenceImage, readImageDimensions } from "@/modules/gatewa
 import type { GenerateImageInput, ImageGenerator } from "@/modules/gateway/image-types";
 import { resolveImageGenerator } from "@/modules/gateway/service";
 import { TASK_PURPOSE_LABELS, type TaskPurpose } from "@/modules/task/schema";
-import { PIPELINE_ERROR_CODES, PURPOSE_PRIMARY_ASSET_ROLE, type StageKey } from "./constants";
+import { PIPELINE_ERROR_CODES, type StageKey } from "./constants";
+import { assetsLineOf, outputSpecOf, promptParamsOf, purposePathOf } from "./paths";
 import type { StagePlanEntry } from "./plan";
 import type { PipelineTaskSnapshot } from "./store";
+import { makeTileable } from "./tiling";
 
 /** 一段产出的图片：字节加尺寸，落盘前不再回读。 */
 export interface StageImage {
@@ -79,37 +81,27 @@ export interface StageHandlerDeps {
   loadAssets?: (task: PipelineTaskSnapshot) => Promise<PipelineAssets>;
   /** 取出图器，默认按环境与当前网关配置解析；每次用到都重新解析，不缓存。 */
   getGenerator?: () => Promise<ImageGenerator>;
-}
-
-/** `8K`、`1024×1024`、`1024x1024` 里只有最后一种能直接当上游尺寸，其余交给上游默认。 */
-const OUTPUT_SIZE_PATTERN = /^\s*(\d+)\s*[x×]\s*(\d+)\s*$/;
-
-/** 把任务上的输出尺寸解析成上游认的 `宽x高`；解析不出来返回 null（用上游默认）。 */
-export function upstreamSizeOf(task: PipelineTaskSnapshot): string | null {
-  const matched = task.outputSize ? OUTPUT_SIZE_PATTERN.exec(task.outputSize) : null;
-  return matched ? `${matched[1]}x${matched[2]}` : null;
+  /** 折首末列成可平铺图，默认走 `tiling.ts`；用例注入替身可以跳过真实像素运算。 */
+  makeTileable?: (image: StageImage) => Promise<StageImage>;
 }
 
 /**
- * 一段的提示词：段要做什么 + 任务的固化参数。
+ * 一段的提示词：段要做什么 + 这条用途的加工要求与成品规格 + 这次用到的素材。
  *
- * 参数在创建任务时就固化了（AC-03-4），所以这里直接读任务上的值，
- * 不去查设置页或当前默认值——同一任务重做时输入保持一致。
+ * 加工要求来自 `paths.ts` 的模板，规格来自任务上固化的参数（AC-03-4）：
+ * 直接读任务上的值，不去查设置页或当前默认值——同一任务重做时输入保持一致。
  */
 export function buildStagePrompt(task: PipelineTaskSnapshot, stage: StagePlanEntry): string {
-  const purposeLabel =
-    TASK_PURPOSE_LABELS[task.purpose as TaskPurpose] ?? task.purpose;
-  const lines = [stage.action, `任务：${task.title}`, `用途：${purposeLabel}`];
-  if (task.ratio) {
-    lines.push(`比例：${task.ratio}`);
-  }
-  if (task.material) {
-    lines.push(`材质：${task.material}`);
-  }
-  if (task.sceneStyle) {
-    lines.push(`场景风格：${task.sceneStyle}`);
-  }
-  if (task.unifyLight) {
+  const params = promptParamsOf(task);
+  const purposeLabel = TASK_PURPOSE_LABELS[task.purpose as TaskPurpose] ?? task.purpose;
+  const lines = [
+    stage.action,
+    purposePathOf(task.purpose).prompt(params),
+    `任务：${task.title}`,
+    `用途：${purposeLabel}`,
+    assetsLineOf(params.roles),
+  ];
+  if (params.unifyLight) {
     lines.push("统一主光方向与色温");
   }
   return lines.join("\n");
@@ -117,10 +109,11 @@ export function buildStagePrompt(task: PipelineTaskSnapshot, stage: StagePlanEnt
 
 /**
  * 读任务挂的素材：走素材 service 的 `readAssetFile` 拿字节（磁盘路径由素材模块自己解析）。
- * 必填的那一份缺失、或者文件解不开，都在这里当场失败并说清缺什么。
+ * 组合里的每一份缺失、或者文件解不开，都在这里当场失败并说清缺哪一份。
  */
 export async function loadTaskAssets(task: PipelineTaskSnapshot): Promise<PipelineAssets> {
-  const requiredRole = PURPOSE_PRIMARY_ASSET_ROLE[task.purpose as TaskPurpose];
+  // 输入组合以用途路径为准，主素材是组合里的第一项（贴图合成 = 图案源图）。
+  const inputs = purposePathOf(task.purpose).inputs;
   const byRole: Record<string, AssetImage> = {};
 
   for (const [role, assetId] of Object.entries(task.assetIds)) {
@@ -138,14 +131,17 @@ export async function loadTaskAssets(task: PipelineTaskSnapshot): Promise<Pipeli
     };
   }
 
-  const primary = byRole[requiredRole];
-  if (!primary) {
-    throw new StageError(
-      PIPELINE_ERROR_CODES.stageFailed,
-      `这个任务还没有选择${ASSET_KIND_LABELS[requiredRole as AssetKind] ?? "素材"}，请回到上一步补上`,
-    );
+  // 组合里每一份都得在：缺一份就当场失败并点名缺哪份，而不是少带一张图闷头跑上游。
+  for (const role of inputs) {
+    if (!byRole[role]) {
+      throw new StageError(
+        PIPELINE_ERROR_CODES.stageFailed,
+        `这个任务还没有选择${ASSET_KIND_LABELS[role]}，请回到上一步补上`,
+      );
+    }
   }
-  return { byRole, primary };
+
+  return { byRole, primary: byRole[inputs[0]] };
 }
 
 async function readDimensionsOrFail(
@@ -179,6 +175,7 @@ export function createStageHandlers(deps: StageHandlerDeps = {}): StageHandlers 
   // 用户刚配好网关就重试时必须能走通，而不是等进程重启。
   const getGenerator = deps.getGenerator ?? (() => resolveImageGenerator());
 
+  const tileable = deps.makeTileable ?? makeTileable;
   /** 中间段的共同动作：以上一段的图（或首段素材）为原图，按提示词重绘。 */
   async function repaint(context: StageContext): Promise<StageImage> {
     const source = context.state.image ?? context.state.assets?.primary;
@@ -190,7 +187,7 @@ export function createStageHandlers(deps: StageHandlerDeps = {}): StageHandlers 
     const input: GenerateImageInput = {
       prompt: buildStagePrompt(context.task, context.stage),
       image: await compressForReferenceImage(source.bytes),
-      size: upstreamSizeOf(context.task),
+      size: outputSpecOf(context.task).size,
       model: null,
     };
     const [generated] = await generator.generate(input, { signal: context.signal });
@@ -214,9 +211,19 @@ export function createStageHandlers(deps: StageHandlerDeps = {}): StageHandlers 
     return context.state.image;
   }
 
+  /** 中间段的共同动作：以上一段的图（或首段素材）为原图重绘一张交出去。 */
   const imageStage: StageHandler = async (context) => ({
     log: context.stage.logHint,
     image: await repaint(context),
+  });
+
+  /**
+   * 四方连续：出图之后再折一次首末列与首末行，成品才是真的能平铺的图。
+   * 折的只是边缘一条窄带，图中间的内容不动（`tiling.ts`）。
+   */
+  const tileStage: StageHandler = async (context) => ({
+    log: context.stage.logHint,
+    image: await tileable(await repaint(context)),
   });
 
   return {
@@ -227,7 +234,7 @@ export function createStageHandlers(deps: StageHandlerDeps = {}): StageHandlers 
     compose: imageStage,
     weave: imageStage,
     fiber: imageStage,
-    tile: imageStage,
+    tile: tileStage,
     scene: imageStage,
     enlight: imageStage,
     selfcheck: async (context) => {
