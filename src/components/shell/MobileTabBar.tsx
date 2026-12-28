@@ -2,77 +2,75 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { NAV_ITEMS, SHELL_COPY, isNavActive, type NavBadgeKey } from "./navigation";
+import {
+  NAV_ITEMS,
+  SHELL_COPY,
+  isNavActive,
+  shouldShowBadge,
+  type NavBadgeKey,
+} from "./navigation";
 import { NAV_ICON_PATHS } from "./nav-icons";
 
 /**
- * 移动端（< 720px）的顶层导航：底部标签栏（docs/prd/09-dashboard.md MUST 3、AC-14-1.11）。
+ * 移动端（< 720px）的顶层导航：底部标签栏五个标签（docs/design/workbench.md §2.2）。
  *
- * 移动端不显示左侧侧栏（那是桌面范式），顶层导航落在拇指区：
- * - 只有 `NAV_ITEMS` 里的两个入口，图标 + 文字 + 计数徽标；
- * - 当前项由路径判定，`aria-current="page"`，颜色与顶部指示条同时标出；
- * - 每一项至少 56px 高、占满一半宽度，触控目标大于 44px 的最小值。
- *
- * 设置与退出登录不放进标签栏（那会变成四个入口），它们在移动端顶栏里，见 `app/(app)/layout.tsx`。
+ * - 五项入口与侧栏一一对应，顺序一致，文案取 `shortLabel`（「素材库」在窄屏显示为「素材」）；
+ *   `aria-label` 用完整的 `label`，屏幕阅读器不会把「素材库」读成「素材」。
+ * - 每项 min-height 60px、flex-1 均分宽度，点击区域远大于 44px 的最小触控目标；
+ * - 当前项由路径判定：`aria-current="page"` + 强调色加粗文字（§2.2）；
+ * - 固定在底部，底部留出 `env(safe-area-inset-bottom)`；页面底部为此留 96px。
+ * - 计数徽标只留位置：没有计数或计数为 0 不渲染（PRD 01 MUST 4）。
  */
 export interface MobileTabBarProps {
-  counts: Record<NavBadgeKey, number>;
+  counts?: Partial<Record<NavBadgeKey, number>>;
 }
 
-export function MobileTabBar({ counts }: MobileTabBarProps) {
-  const pathname = usePathname() ?? "/";
+export function MobileTabBar({ counts = {} }: MobileTabBarProps) {
+  const pathname = usePathname() ?? "";
 
   return (
     <nav
       aria-label={SHELL_COPY.mobileNavLabel}
       data-testid="mobile-tab-bar"
-      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-panel min-[720px]:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] min-[720px]:hidden"
     >
       {NAV_ITEMS.map((item) => {
         const active = isNavActive(item.href, pathname);
-        const count = item.badge ? counts[item.badge] : null;
+        const badgeCount = item.badge ? counts[item.badge] : undefined;
 
         return (
           <Link
             key={item.key}
             href={item.href}
-            data-testid={`mobile-nav-${item.key}`}
-            aria-current={active ? "page" : undefined}
             aria-label={item.label}
+            aria-current={active ? "page" : undefined}
+            data-testid={`mobile-nav-${item.key}`}
             className={[
-              "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 py-1.5 transition-colors",
-              active ? "font-medium text-accent-strong" : "text-ink-secondary",
+              "relative flex min-h-[60px] flex-1 flex-col items-center justify-center gap-[3px] py-1.5 text-caption transition-colors",
+              active ? "font-semibold text-accent-strong" : "font-medium text-ink-tertiary",
             ].join(" ")}
           >
-            {active ? (
-              <span aria-hidden className="absolute inset-x-0 top-0 mx-auto h-0.5 w-10 rounded-sm bg-accent-strong" />
-            ) : null}
             <svg
               aria-hidden
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth={1.6}
+              strokeWidth={1.7}
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="h-6 w-6 shrink-0"
+              className="h-[21px] w-[21px] shrink-0"
             >
               {NAV_ICON_PATHS[item.key]}
             </svg>
-            <span className="flex items-center gap-1 text-caption">
-              {item.label}
-              {count === null ? null : (
-                <span
-                  data-testid={`mobile-nav-count-${item.key}`}
-                  className={[
-                    "rounded-sm px-1 text-caption",
-                    active ? "bg-accent-strong text-on-inverse" : "bg-soft text-ink-secondary",
-                  ].join(" ")}
-                >
-                  {count}
-                </span>
-              )}
-            </span>
+            <span>{item.shortLabel}</span>
+            {shouldShowBadge(badgeCount) ? (
+              <span
+                data-testid={`mobile-nav-count-${item.key}`}
+                className="absolute left-1/2 top-1.5 ml-1.5 min-w-[17px] rounded-full bg-accent-strong px-1 text-center text-[10px] font-bold leading-[17px] text-on-inverse"
+              >
+                {badgeCount}
+              </span>
+            ) : null}
           </Link>
         );
       })}

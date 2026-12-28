@@ -1,47 +1,28 @@
-import { randomUUID } from "node:crypto";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { ensureAccount, loginInBrowser } from "./support/auth";
+import { expect, test, type Page } from "@playwright/test";
+import { loginInBrowser } from "./support/auth";
 
 /**
- * 设计系统落地的端到端验收（MKACG-913 AC-D-4 / AC-D-5 / AC-D-7、AC-14-11）。
+ * 设计系统落地的端到端验收（AC-D-4 / AC-D-5 / AC-D-7）。
  *
- * - AC-D-4：375×812 下四个页面 `scrollWidth === clientWidth`。
- * - AC-D-5：键盘 Tab 遍历主要页面，焦点环可见、不落在 body 上（没有焦点丢失）。
- * - AC-D-7：hover 与 focus-visible 真实生效；禁用控件不响应点击且有说明。
+ * - AC-D-4：375×812 下五入口页面都不横向溢出。
+ * - AC-D-5：键盘 Tab 遍历五入口页面，焦点环可见、不落在 body 上（没有焦点丢失）。
+ * - AC-D-7：hover 与 focus-visible 真实生效；禁用控件不响应点击且有说明；弹窗宽度由调用方选档。
  *
  * 设计变量本身的一致性、对比度与「不使用默认色阶」在单测 `src/components/ui/design-tokens.test.ts`
  * 里检查（AC-D-1 / AC-D-2 / AC-D-6），这里只测浏览器里看得见的行为。
+ *
+ * MKACG-1068 把旧资源库 / 资源夹页面换成了五入口外壳，本文件覆盖的页面随之改为
+ * `/workbench`、`/library`、`/tasks`、`/copy`、`/settings`；资源夹相关的页面与弹窗断言随页面一起消失。
+ * 导航结构本身（入口顺序、`aria-current`、断点几何）由 `tests/e2e/nav.spec.ts` 负责。
  */
 
-const PNG_ONE_PIXEL = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-  "base64",
-);
-
-const createdIds: string[] = [];
-
 const VIEWPORT = { width: 375, height: 812 };
+const PAGES = ["/workbench", "/library", "/tasks", "/copy", "/settings"];
 
-async function createCollection(request: APIRequestContext): Promise<string> {
-  const response = await request.post("/api/collections", {
-    multipart: {
-      name: `e2e-design-${randomUUID().slice(0, 8)}`,
-      platform: "小红书",
-      images: { name: "a.png", mimeType: "image/png", buffer: PNG_ONE_PIXEL },
-    },
-  });
-  expect(response.status()).toBe(201);
-  const body = (await response.json()) as { ok: true; data: { id: string } };
-  createdIds.push(body.data.id);
-  return body.data.id;
+async function loginAt(page: Page, width = VIEWPORT.width, height = VIEWPORT.height): Promise<void> {
+  await loginInBrowser(page);
+  await page.setViewportSize({ width, height });
 }
-
-test.afterEach(async ({ request }) => {
-  await ensureAccount(request);
-  for (const id of createdIds.splice(0)) {
-    await request.delete(`/api/collections/${id}`);
-  }
-});
 
 /** 页面根元素的内容宽度与可视宽度；两者相等表示没有横向溢出。 */
 async function widths(page: Page): Promise<{ scrollWidth: number; clientWidth: number }> {
@@ -51,42 +32,15 @@ async function widths(page: Page): Promise<{ scrollWidth: number; clientWidth: n
   }));
 }
 
-test("AC-D-4 375×812 下资源库、资源夹列表、资源夹详情、设置四个页面都不横向溢出", async ({
-  page,
-  request,
-}) => {
-  await ensureAccount(request);
-  const collectionId = await createCollection(request);
-  await loginInBrowser(page);
-  await page.setViewportSize(VIEWPORT);
+test("AC-D-4 375×812 下五入口页面都不横向溢出", async ({ page }) => {
+  await loginAt(page);
 
-  const routes = [
-    { href: "/", label: "资源库" },
-    { href: "/collections", label: "资源夹列表" },
-    { href: `/collections/${collectionId}`, label: "资源夹详情" },
-    { href: "/settings", label: "设置" },
-  ];
-
-  for (const route of routes) {
-    await page.goto(route.href);
+  for (const href of PAGES) {
+    await page.goto(href);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const measured = await widths(page);
-    expect(measured.scrollWidth, `${route.label} 在 375×812 下不应横向溢出`).toBe(
-      measured.clientWidth,
-    );
+    expect(measured.scrollWidth, `${href} 在 375×812 下不应横向溢出`).toBe(measured.clientWidth);
   }
-
-  // 弹窗是窄屏最容易溢出的地方：打开「新建资源夹」再看一次。
-  await page.goto("/collections");
-  await page.getByTestId("collection-create").click();
-  const dialogLocator = page.getByRole("dialog", { name: "新建媒体资源夹" });
-  await expect(dialogLocator).toBeVisible();
-  const dialog = await dialogLocator.boundingBox();
-  expect(dialog?.width ?? 0).toBeLessThanOrEqual(VIEWPORT.width);
-  const withDialog = await widths(page);
-  expect(withDialog.scrollWidth, "新建资源夹弹窗在 375×812 下不应横向溢出").toBe(
-    withDialog.clientWidth,
-  );
 });
 
 interface FocusSnapshot {
@@ -119,32 +73,23 @@ async function focusSnapshot(page: Page): Promise<FocusSnapshot | null> {
   });
 }
 
-test("AC-D-5 键盘 Tab 遍历资源库、资源夹列表与设置页：焦点环可见，焦点不丢失", async ({
-  page,
-  request,
-}) => {
-  await ensureAccount(request);
-  // 建一个资源夹，让资源库与资源夹列表都有内容区的可聚焦项（空状态只有引导文案）。
-  await createCollection(request);
-  await loginInBrowser(page);
-  await page.setViewportSize(VIEWPORT);
+test("AC-D-5 键盘 Tab 遍历五入口页面：焦点环可见，焦点不丢失", async ({ page }) => {
+  await loginAt(page);
 
-  // 每个页面至少有 6 个可聚焦元素（侧栏 2 个导航项 + 设置 + 退出 + 页头主操作 + 区块内操作），
-  // 走 6 步能覆盖到侧栏与内容区，又不会因为走到页面末尾而落到浏览器界面上。
+  // 窄屏没有侧栏：顶栏主操作 + 顶栏登出 + 底部五个标签，走 6 步足以覆盖到不同区域。
   const tabStops = 6;
-  for (const href of ["/", "/collections", "/settings"]) {
+  for (const href of PAGES) {
     await page.goto(href);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
     let checked = 0;
     let presses = 0;
-    let snapshot = await focusSnapshot(page);
     while (checked < tabStops && presses < tabStops * 3) {
       await page.keyboard.press("Tab");
       presses += 1;
       // 焦点环颜色也是 150ms 过渡的目标：等过渡结束再取色，否则读到的是过渡起点（文字色）。
       await page.waitForTimeout(200);
-      snapshot = await focusSnapshot(page);
+      const snapshot = await focusSnapshot(page);
       if (snapshot?.inDevOverlay) continue;
 
       // 焦点落在 body 上就是「焦点丢失」：键盘用户不知道自己在哪里。
@@ -199,10 +144,9 @@ async function hoverChanges(page: Page, selector: string): Promise<void> {
   // 过渡时长 150ms：等过渡走完再取色，避免读到中间值。
   await page.waitForTimeout(250);
   const after = await visualState(page, selector);
-  expect(
-    `${after.background}/${after.border}`,
-    `${selector} 悬停后应该改变底色或边框`,
-  ).not.toBe(`${before.background}/${before.border}`);
+  expect(`${after.background}/${after.border}`, `${selector} 悬停后应该改变底色或边框`).not.toBe(
+    `${before.background}/${before.border}`,
+  );
   // 鼠标移开，避免影响后续断言。
   await page.mouse.move(0, 0);
   await page.waitForTimeout(250);
@@ -210,28 +154,20 @@ async function hoverChanges(page: Page, selector: string): Promise<void> {
 
 test("AC-D-7 主要可点元素有 hover 与 focus-visible，禁用控件不响应点击且有说明", async ({
   page,
-  request,
 }) => {
-  await ensureAccount(request);
-  await loginInBrowser(page);
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await loginAt(page, 1280, 900);
 
-  // hover：侧栏导航、主操作按钮、搜索输入框各自都要有反馈。
-  await page.goto("/");
-  await hoverChanges(page, '[data-testid="nav-collections"]');
+  // hover：侧栏导航项在悬停时改变底色。
+  await page.goto("/workbench");
+  await hoverChanges(page, '[data-testid="nav-library"]');
 
-  await page.goto("/collections");
-  await hoverChanges(page, '[data-testid="collection-search"]');
-  await hoverChanges(page, '[data-testid="collection-create"]');
-
-  // focus-visible：真的用键盘走到主操作按钮上（不是 `focus()` 直接塞进去），
+  // focus-visible：真的用键盘走到顶栏主操作上（不是 `focus()` 直接塞进去），
   // 顺带验证「键盘用户能走到这个按钮」。
-  await page.goto("/collections");
-  await expect(page.getByTestId("collection-create")).toBeVisible();
-  await tabUntilTestId(page, "collection-create");
+  await page.goto("/workbench");
+  await tabUntilTestId(page, "topbar-main-action");
   await page.waitForTimeout(200);
   const focused = await focusSnapshot(page);
-  expect(focused?.tag).toBe("button");
+  expect(focused?.tag).toBe("a");
   expect(focused?.outlineStyle).toBe("solid");
   expect(focused?.outlineWidth ?? 0).toBeGreaterThanOrEqual(2);
 
@@ -246,20 +182,10 @@ test("AC-D-7 主要可点元素有 hover 与 focus-visible，禁用控件不响�
   await expect(page.getByTestId("toast")).toHaveCount(0);
 });
 
-test("AC-D-7 弹窗宽度由调用方选档，不被基类覆盖", async ({ page, request }) => {
+test("AC-D-7 弹窗宽度由调用方选档，不被基类覆盖", async ({ page }) => {
   // 回归护栏：曾经把 `max-w-lg` 写在弹窗基类里，调用方再追加 `max-w-2xl` 不生效
-  // （同一组 max-width 工具类谁生效取决于生成样式表的先后），资源夹与发布准备弹窗退回 512px。
-  await ensureAccount(request);
-  await loginInBrowser(page);
-  await page.setViewportSize({ width: 1280, height: 900 });
-
-  await page.goto("/collections");
-  await page.getByTestId("collection-create").click();
-  const collectionDialogLocator = page.getByRole("dialog", { name: "新建媒体资源夹" });
-  await expect(collectionDialogLocator).toBeVisible();
-  const collectionDialog = await collectionDialogLocator.boundingBox();
-  // max-w-2xl = 42rem = 672px（资源夹弹窗要放来源字段与图片网格）
-  expect(Math.round(collectionDialog?.width ?? 0), "资源夹弹窗宽度").toBe(672);
+  // （同一组 max-width 工具类谁生效取决于生成样式表的先后）。
+  await loginAt(page, 1280, 900);
 
   await page.goto("/settings");
   await page.getByRole("button", { name: "新增网关" }).click();

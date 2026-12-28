@@ -1,27 +1,24 @@
-import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AppNav } from "@/components/shell/AppNav";
 import { MobileTabBar } from "@/components/shell/MobileTabBar";
+import { TopBar } from "@/components/shell/TopBar";
 import { SHELL_COPY } from "@/components/shell/navigation";
 import { buttonClass } from "@/components/ui/styles";
 import { ToastProvider } from "@/components/ui/Toast";
 import { PATHNAME_HEADER } from "@/lib/session-cookie";
 import { safeNextPath } from "@/modules/auth/redirect";
 import { getCurrentUser } from "@/modules/auth/service";
-import { getNavCounts } from "@/modules/dashboard/service";
 import { logoutAction } from "./actions";
 
 /**
- * 受保护页面共用的外壳（docs/prd/09-dashboard.md「应用外壳」）：
- * 左侧固定侧栏（品牌、导航、当前用户区）+ 右侧内容区；没有有效会话时退回登录页。
+ * 受保护页面共用的外壳（docs/design/workbench.md §2.2）：
+ * ≥720px 是 232px 固定侧栏 + 右侧顶栏与内容区；<720px 收起侧栏，顶层导航换成底部标签栏。
  *
  * - `proxy` 已把原路径写进 `PATHNAME_HEADER`，所以「cookie 过期/被撤销」与「根本没有 cookie」
  *   两条路径都带着同样的 `next`。
- * - 导航与计数来自 `NAV_ITEMS` 与 `GET /api/stats` 的同一份数据（`getNavCounts`），
- *   后续节点新增页面只改 `navigation.ts`，不改这个文件（docs/acceptance.md 第 6 节）。
- * - 窄屏（< 720px）不显示侧栏：顶层导航换成底部标签栏 `MobileTabBar`，
- *   设置与退出登录移到移动端顶栏（MUST 3、AC-14-1.11）；桌面侧栏保持不动。
+ * - 导航、顶栏标题与计数徽标的位置全部来自 `NAV_ITEMS`，新增页面只改 `navigation.ts`。
+ * - 计数徽标本阶段没有数据来源（统计接口属后续节点），所以不向导航传 `counts`。
  * - 新增业务页面放进这个 route group 即可自动受保护。
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -36,43 +33,47 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     );
   }
 
-  const counts = await getNavCounts();
-
   return (
     <ToastProvider>
       <div className="min-h-screen bg-bg">
-        {/* 桌面侧栏：<720px 整体隐藏（AC-14-1.11），移动端入口在下面的顶栏与底部标签栏。 */}
+        {/* 桌面侧栏：<720px 整体隐藏，顶层导航改由下面的底部标签栏承担。 */}
         <aside
-          aria-label="应用侧栏"
-          className="hidden fixed inset-y-0 left-0 z-30 w-60 flex-col border-r border-line bg-panel min-[720px]:flex"
+          aria-label={SHELL_COPY.sidebarLabel}
+          className="fixed inset-y-0 left-0 z-30 hidden w-[232px] flex-col border-r border-line bg-panel pb-3.5 pt-5 min-[720px]:flex"
         >
-          <div className="flex items-center gap-2 px-3 py-4">
+          <div className="flex items-center gap-2.5 px-5 pb-5">
             <span
               aria-hidden
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent-strong text-body font-semibold text-on-inverse"
+              className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[9px] bg-accent-strong text-[14px] font-bold text-on-inverse"
             >
-              拾
+              {SHELL_COPY.brandMark}
             </span>
-            <span className="text-body font-semibold text-ink">{SHELL_COPY.brandFull}</span>
+            <span className="min-w-0">
+              <b className="block text-body-lg font-bold leading-tight text-ink">
+                {SHELL_COPY.brandName}
+              </b>
+              <small className="block text-caption font-medium tracking-wide text-ink-tertiary">
+                {SHELL_COPY.brandTagline}
+              </small>
+            </span>
           </div>
 
-          <AppNav counts={counts} />
+          <AppNav />
 
-          <div className="mt-auto space-y-2 border-t border-line px-3 py-4 text-body">
-            <p className="text-caption text-ink-tertiary">{SHELL_COPY.currentUserLabel}</p>
-            <p className="truncate font-medium text-ink">{user.name}</p>
-            {/* 设置页不在导航项里（AC-14-1.1），从侧栏底部进入。 */}
-            <Link
-              href="/settings"
-              data-testid="nav-settings"
-              className="block rounded-sm text-footnote text-ink-secondary underline underline-offset-2 transition-colors hover:text-ink"
-            >
-              {SHELL_COPY.settingsLink}
-            </Link>
+          {/* 侧栏底部：当前用户与退出登录（设计契约里的数据摘要需要统计接口，属后续节点）。 */}
+          <div className="mt-auto border-t border-line px-5 pt-3">
+            <p className="truncate text-footnote text-ink-tertiary" title={user.name}>
+              {user.name}
+            </p>
             <form action={logoutAction}>
               <button
                 type="submit"
-                className={buttonClass({ variant: "secondary", size: "sm", className: "w-full" })}
+                data-testid="sidebar-logout"
+                className={buttonClass({
+                  variant: "ghost",
+                  size: "sm",
+                  className: "mt-1 px-0 text-footnote",
+                })}
               >
                 {SHELL_COPY.logout}
               </button>
@@ -80,47 +81,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </div>
         </aside>
 
-        {/* 移动端顶栏：品牌 + 设置 + 退出登录（<720px 显示，AC-14-1.11 要求这两处仍可达）。 */}
-        <header className="flex items-center gap-3 border-b border-line bg-panel px-4 py-2 min-[720px]:hidden">
-          <span
-            aria-hidden
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-accent-strong text-footnote font-semibold text-on-inverse"
-          >
-            拾
-          </span>
-          <span className="text-body font-semibold text-ink">{SHELL_COPY.brandShort}</span>
-          <span className="flex-1" />
-          <Link
-            href="/settings"
-            data-testid="mobile-settings"
-            className="rounded-sm px-2 py-2.5 text-footnote text-ink-secondary underline underline-offset-2 transition-colors hover:text-ink"
-          >
-            {SHELL_COPY.settingsShort}
-          </Link>
-          <form action={logoutAction}>
-            <button
-              type="submit"
-              data-testid="mobile-logout"
-              className={buttonClass({ variant: "secondary", size: "sm", className: "min-h-11" })}
-            >
-              {SHELL_COPY.logoutShort}
-            </button>
-          </form>
-        </header>
-
-        <main className="min-[720px]:ml-60">
+        <div className="min-[720px]:pl-[232px]">
+          <TopBar />
           {/*
-            宽度由页面自己定，外壳只给统一的内边距：资源夹详情是 1200px（全站唯一例外，
-            ADR 0012 第 4 条），其余页面 1024px。放在外壳里的话，客户端路由切换时
-            外层布局不会重新渲染，宽度换不过来。
+            内边距按断点走（§5.1）：<720px 16；≥720px 上 26 下 72 左右 32；
+            ≥1180px 上 34 下 80 左右 48。窄屏底部留出 96px，固定标签栏不会盖住内容。
+            内容本身最宽 1360px 居中，留白在外层，所以内边距从视口边缘算起。
           */}
-          {/* 底部留出标签栏的高度，固定栏不会盖住页面最后一段内容。 */}
-          <div className="w-full px-4 pb-24 pt-6 min-[720px]:px-6 min-[720px]:py-10">
-            {children}
-          </div>
-        </main>
+          <main className="px-4 py-4 pb-24 min-[720px]:px-8 min-[720px]:pb-[72px] min-[720px]:pt-[26px] min-[1180px]:px-12 min-[1180px]:pb-20 min-[1180px]:pt-[34px]">
+            <div className="mx-auto w-full max-w-[1360px]">{children}</div>
+          </main>
+        </div>
 
-        <MobileTabBar counts={counts} />
+        <MobileTabBar />
       </div>
     </ToastProvider>
   );
