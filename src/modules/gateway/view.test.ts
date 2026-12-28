@@ -19,7 +19,7 @@ function record(overrides: Partial<GatewayRecord> = {}): GatewayRecord {
     id: "gw-image",
     role: "image",
     name: "主图片网关",
-    protocol: "magpie-mcp",
+    protocol: "magpie-rest",
     baseUrl: "https://api.example.com",
     apiKeyCipher: encryptSecret("sk-plain-abcdef"),
     modelId: "seedream-4",
@@ -37,7 +37,7 @@ describe("toGatewayView", () => {
     expect(view.id).toBe("gw-image");
     expect(view.role).toBe("image");
     expect(view.roleLabel).toBe("图片生成");
-    expect(view.protocolLabel).toBe("magpie 图片 MCP");
+    expect(view.protocolLabel).toBe("magpie 图片 REST");
   });
 
   it("密钥只给掩码，回显里没有明文", () => {

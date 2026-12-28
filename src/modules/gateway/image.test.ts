@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { StageError } from "@/lib/job-failure";
-import { IMAGE_REJECTION_COPY } from "../failure";
+import { IMAGE_REJECTION_COPY } from "./failure";
 import {
   DEFAULT_REQUEST_TIMEOUT_MS,
   IMAGES_EDITS_PATH,
   IMAGES_PER_CALL,
   MagpieImageGenerator,
   buildImageEditRequest,
-  errorCodeForStatus,
   parseImageUrl,
   parseInlineImage,
-} from "./magpie-rest";
-import { IMAGE_ERROR_CODES, type GenerateImageInput } from "./types";
+} from "./image";
+import { UPSTREAM_ERROR_CODES, errorCodeForStatus } from "./errors";
+import type { GenerateImageInput } from "./image-types";
 
 /**
  * REST 适配器（MKACG-1008）：`POST <baseUrl>/v1/images/edits`，请求体固定带 `watermark: false`。
@@ -136,10 +136,21 @@ describe("AC-REST-4 失败分类与可读原因", () => {
         .catch((caught: unknown) => caught)) as StageError;
 
       expect(error).toBeInstanceOf(StageError);
-      expect(error.code).toBe(IMAGE_ERROR_CODES.auth);
+      expect(error.code).toBe(UPSTREAM_ERROR_CODES.auth);
       expect(error.message).toContain("网关鉴权失败");
       expect(error.message).toContain(String(status));
     }
+  });
+
+  it("AC-REST-4 402 说的是上游额度不足，不把用户指去改密钥", async () => {
+    const error = (await generator(scriptedFetch([() => failed(402)]).fetchImpl)
+      .generate(input())
+      .catch((caught: unknown) => caught)) as StageError;
+
+    expect(error.code).toBe(UPSTREAM_ERROR_CODES.auth);
+    expect(error.message).toContain("额度");
+    expect(error.message).not.toContain("API Key");
+    expect(error.message).not.toContain("extraction");
   });
 
   it("AC-REST-4 5xx 记 UPSTREAM_TIMEOUT，说明「暂时不可用，请稍后重试」", async () => {
@@ -147,7 +158,7 @@ describe("AC-REST-4 失败分类与可读原因", () => {
       .generate(input())
       .catch((caught: unknown) => caught)) as StageError;
 
-    expect(error.code).toBe(IMAGE_ERROR_CODES.timeout);
+    expect(error.code).toBe(UPSTREAM_ERROR_CODES.timeout);
     expect(error.message).toContain("网关暂时不可用");
   });
 
@@ -161,7 +172,7 @@ describe("AC-REST-4 失败分类与可读原因", () => {
       .generate(input())
       .catch((caught: unknown) => caught)) as StageError;
 
-    expect(error.code).toBe(IMAGE_ERROR_CODES.timeout);
+    expect(error.code).toBe(UPSTREAM_ERROR_CODES.timeout);
     expect(error.message).toContain("300 秒");
   });
 
@@ -172,7 +183,7 @@ describe("AC-REST-4 失败分类与可读原因", () => {
       .generate(input())
       .catch((caught: unknown) => caught)) as StageError;
 
-    expect(error.code).toBe(IMAGE_ERROR_CODES.rejected);
+    expect(error.code).toBe(UPSTREAM_ERROR_CODES.rejected);
     expect(error.message).toBe(`${IMAGE_REJECTION_COPY.request}（HTTP 400）`);
     expect(error.message).not.toContain("invalid size");
   });
@@ -184,7 +195,7 @@ describe("AC-REST-4 失败分类与可读原因", () => {
       .generate(input())
       .catch((caught: unknown) => caught)) as StageError;
 
-    expect(error.code).toBe(IMAGE_ERROR_CODES.rejected);
+    expect(error.code).toBe(UPSTREAM_ERROR_CODES.rejected);
     expect(error.message).toBe(`${IMAGE_REJECTION_COPY.model}（HTTP 404）`);
   });
 
@@ -197,20 +208,20 @@ describe("AC-REST-4 失败分类与可读原因", () => {
     const notJsonError = (await generator(notJson)
       .generate(input())
       .catch((caught: unknown) => caught)) as StageError;
-    expect(notJsonError.code).toBe(IMAGE_ERROR_CODES.format);
+    expect(notJsonError.code).toBe(UPSTREAM_ERROR_CODES.format);
 
     const empty = (await generator(scriptedFetch([() => ok({ data: [] })]).fetchImpl)
       .generate(input())
       .catch((caught: unknown) => caught)) as StageError;
-    expect(empty.code).toBe(IMAGE_ERROR_CODES.format);
+    expect(empty.code).toBe(UPSTREAM_ERROR_CODES.format);
     expect(empty.message).toContain("没有图片内容");
   });
 
   it("AC-REST-4 状态码到错误子码的映射只有三档，不新增枚举", () => {
-    expect(errorCodeForStatus(401)).toBe(IMAGE_ERROR_CODES.auth);
-    expect(errorCodeForStatus(403)).toBe(IMAGE_ERROR_CODES.auth);
-    expect(errorCodeForStatus(500)).toBe(IMAGE_ERROR_CODES.timeout);
-    expect(errorCodeForStatus(400)).toBe(IMAGE_ERROR_CODES.rejected);
+    expect(errorCodeForStatus(401)).toBe(UPSTREAM_ERROR_CODES.auth);
+    expect(errorCodeForStatus(403)).toBe(UPSTREAM_ERROR_CODES.auth);
+    expect(errorCodeForStatus(500)).toBe(UPSTREAM_ERROR_CODES.timeout);
+    expect(errorCodeForStatus(400)).toBe(UPSTREAM_ERROR_CODES.rejected);
   });
 
   it("AC-REST-4 单次请求默认超时是 5 分钟（实测单张最长 208 秒）", () => {
@@ -246,7 +257,7 @@ describe("AC-REST-1 回包只给 URL 时立刻取回字节", () => {
       .generate(input())
       .catch((caught: unknown) => caught)) as StageError;
 
-    expect(error.code).toBe(IMAGE_ERROR_CODES.format);
+    expect(error.code).toBe(UPSTREAM_ERROR_CODES.format);
     expect(error.message).toContain("不是图片");
   });
 
@@ -257,7 +268,7 @@ describe("AC-REST-1 回包只给 URL 时立刻取回字节", () => {
       .generate(input())
       .catch((caught: unknown) => caught)) as StageError;
 
-    expect(error.code).toBe(IMAGE_ERROR_CODES.format);
+    expect(error.code).toBe(UPSTREAM_ERROR_CODES.format);
     expect(calls).toHaveLength(1);
   });
 

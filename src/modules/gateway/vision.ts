@@ -13,7 +13,8 @@ import {
   parseJsonRpc,
   VISION_MCP_PATH,
   VISION_TOOL,
-} from "./adapters/magpie-mcp";
+} from "./adapters/magpie-vision";
+import { describeFetchFailure, requestSignal } from "./adapters/http";
 
 /** 单次识别请求的超时：一张图的分析通常几秒内回，留到 60 秒。 */
 export const DEFAULT_VISION_TIMEOUT_MS = 60_000;
@@ -69,11 +70,6 @@ function textOf(result: McpToolResult): string {
     .filter((text): text is string => typeof text === "string" && text.trim().length > 0)
     .join("\n")
     .trim();
-}
-
-function requestSignal(timeoutMs: number, signal?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
 export class MagpieVisionClient implements VisionAnalyzer {
@@ -166,12 +162,9 @@ export class MagpieVisionClient implements VisionAnalyzer {
         signal: requestSignal(this.timeoutMs, signal),
       });
     } catch (error) {
-      const name = (error as { name?: unknown } | null)?.name;
-      const message =
-        name === "TimeoutError" || name === "AbortError"
-          ? `调用图片理解网关超时（${Math.round(this.timeoutMs / 1000)} 秒）`
-          : "无法连接到图片理解网关";
-      throw new VisionError(message, { cause: error });
+      throw new VisionError(`调用图片理解网关失败：${describeFetchFailure(error, this.timeoutMs)}`, {
+        cause: error,
+      });
     }
 
     this.sessionId = response.headers.get("mcp-session-id") ?? this.sessionId;

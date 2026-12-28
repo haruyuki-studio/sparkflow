@@ -1,11 +1,14 @@
 /**
- * 网关的业务操作：按角色读写、连接测试、删除前检查引用、给视觉角色造执行客户端。
+ * 网关的业务操作：按角色读写、连接测试、删除前检查引用，以及给三条通道造执行客户端
+ * （视觉理解 `createVisionClient`、图片生成 `resolveImageGenerator`、文案 `createCopyClient`）。
  *
  * 一个角色一条网关（docs/prd/00-overview.md 第 7 节）。三条角色记录里没有配置的那条
  * 在列表里以「未配置」出现，页面据此提示去配置，而不是靠 404 猜。
  */
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { getEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
+import { StageError } from "@/lib/job-failure";
 import { logger } from "@/lib/logger";
 import { runConnectionTest, type ConnectionTestResult } from "./connection";
 import {
@@ -28,8 +31,13 @@ import {
   type GatewayRecord,
 } from "./repo";
 import type { SaveGatewayInput } from "./schema";
+import { MagpieChatClient, type CopyClient } from "./copy";
+import { MagpieImageGenerator } from "./image";
+import type { ImageGenerator } from "./image-types";
+import { MockImageGenerator } from "./mock";
 import { toGatewayView, type GatewayView } from "./view";
 import { MagpieVisionClient } from "./vision";
+import { UPSTREAM_ERROR_CODES } from "./errors";
 
 /** 一个角色在设置页上的位置：配过就有 `gateway`，没配过就是 null。 */
 export interface GatewaySlotView {
@@ -264,6 +272,95 @@ export async function createVisionClient(
   return new MagpieVisionClient({
     baseUrl: record.baseUrl,
     apiKey,
+    fetchImpl: options.fetchImpl,
+  });
+}
+
+/** 图片生成走 magpie 的 REST 接口（docs/prd/00-overview.md 第 4 节）。 */
+export const IMAGE_PROTOCOL = "magpie-rest";
+
+/** 文案走 magpie 的对话接口。 */
+export const COPY_PROTOCOL = "openai-chat";
+
+export interface ResolveImageGeneratorOptions {
+  fetchImpl?: typeof fetch;
+  /**
+   * 走真实网关还是 mock（`GENERATION_ADAPTER`）。
+   * 用例直接指定，不靠改环境变量，避免同一进程里互相串。
+   */
+  adapter?: "real" | "mock";
+}
+
+/**
+ * 取「图片生成」角色的网关造出图客户端；`GENERATION_ADAPTER=mock` 时给 mock 实现。
+ *
+ * 没配这一条**不降级**：出图是整条流程的产出，缺了它没有东西可落到磁盘，
+ * 所以直接抛 `GATEWAY_NOT_CONFIGURED` 让作业带着可读原因失败（docs/prd/07 AC-07-3）。
+ */
+export async function resolveImageGenerator(
+  options: ResolveImageGeneratorOptions = {},
+): Promise<ImageGenerator> {
+  const adapter = options.adapter ?? getEnv().GENERATION_ADAPTER;
+  if (adapter === "mock") {
+    return new MockImageGenerator();
+  }
+
+  const record = await findGatewayByRole("image");
+  if (!record) {
+    throw new StageError(
+      UPSTREAM_ERROR_CODES.gatewayNotConfigured,
+      "图片生成网关未配置，请到设置页填写地址与密钥后再执行",
+      { meta: { role: "image" } },
+    );
+  }
+
+  let apiKey: string;
+  try {
+    apiKey = decryptSecret(record.apiKeyCipher);
+  } catch (error) {
+    // 与 createVisionClient 同一处理：解不开就是这条通道不能用，
+    // 不能说成上游的错，也不能把 crypto 的原文交给用户。
+    logger.warn("图片生成网关密钥无法解密", { error });
+    throw new StageError(
+      UPSTREAM_ERROR_CODES.gatewayNotConfigured,
+      "图片生成网关的密钥无法读取，请到设置页重新填写",
+      { meta: { role: "image" }, cause: error },
+    );
+  }
+
+  return new MagpieImageGenerator({
+    baseUrl: record.baseUrl,
+    apiKey,
+    fetchImpl: options.fetchImpl,
+  });
+}
+
+export interface CreateCopyClientOptions {
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * 取「文案生成」角色的网关造对话客户端。
+ *
+ * 与出图同样不降级、也不互相顶替：没配文案网关就报文案这一条没配，
+ * 不拿别的角色的地址顶上（docs/prd/07 AC-07-3 要求错误里点名是哪条通道）。
+ */
+export async function createCopyClient(
+  options: CreateCopyClientOptions = {},
+): Promise<CopyClient> {
+  const record = await findGatewayByRole("copy");
+  if (!record) {
+    throw new StageError(
+      UPSTREAM_ERROR_CODES.gatewayNotConfigured,
+      "文案生成网关未配置，请到设置页填写地址、模型与密钥后再生成",
+      { meta: { role: "copy" } },
+    );
+  }
+
+  return new MagpieChatClient({
+    baseUrl: record.baseUrl,
+    apiKey: decryptSecret(record.apiKeyCipher),
+    modelId: record.modelId ?? "",
     fetchImpl: options.fetchImpl,
   });
 }

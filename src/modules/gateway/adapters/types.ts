@@ -5,18 +5,21 @@
 import type { ConnectionFailureKind, GatewayProtocol } from "../constants";
 
 export interface ProbeTarget {
-  /** 已归一化（无尾部 `/`）的 Base URL。 */
+  /** 已归一化（无尾部 `/`）的 Base URL，填到 `/v1`。 */
   baseUrl: string;
   /** 解密后的明文密钥，只在本进程内用于发请求，不写日志、不回响应。 */
   apiKey: string;
-  /** 文本协议做最小 chat 调用需要模型；图片 MCP 不需要，可为 null。 */
+  /** 文本协议做最小 chat 调用需要模型；图片 REST 与视觉 MCP 不需要，可为 null。 */
   modelId: string | null;
 }
 
 export interface ProbeRequest {
   url: string;
   headers: Record<string, string>;
-  body: string;
+  /** 请求方法：只有图片 REST 探模型清单用 GET，其余适配器都是 POST。 */
+  method?: "GET" | "POST";
+  /** 请求体；GET 不带。 */
+  body?: string;
 }
 
 export interface ProbeDeps {

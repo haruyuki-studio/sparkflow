@@ -24,7 +24,7 @@ export const saveGatewaySchema = z.object({
   baseUrl: baseUrlField,
   /** 编辑时留空表示保留原密钥；新建时必填（由服务层判定）。 */
   apiKey: z.string().trim().min(1, "API Key 不能为空").optional(),
-  /** magpie MCP 这类协议不需要模型名，允许空。 */
+  /** 视觉理解（`magpie-vision`）这类协议不需要模型名，允许空。 */
   modelId: z
     .string()
     .trim()

@@ -3,6 +3,7 @@
  * 只由适配器调用，业务层不直接发请求。
  */
 import type { ConnectionFailureKind } from "../constants";
+import { QUOTA_EXCEEDED_MESSAGE } from "../errors";
 import {
   ConnectionTestError,
   type ProbeDeps,
@@ -39,12 +40,24 @@ export function mentionsModel(bodyText: string): boolean {
     .includes("model");
 }
 
-function describeFetchFailure(error: unknown, timeoutMs: number): string {
+/**
+ * 发不出去的那一类失败 → 中文原因。探测与三条通道的执行客户端共用这一份：
+ * `AbortSignal.timeout()`
+ * 抛 `TimeoutError`，调用方自己中止抛 `AbortError`，两者要分开说。
+ */
+export function describeFetchFailure(error: unknown, timeoutMs: number): string {
   const name = (error as { name?: unknown } | null)?.name;
-  if (name === "TimeoutError" || name === "AbortError") {
+  if (name === "TimeoutError") {
     return `请求超时（${Math.round(timeoutMs / 1000)} 秒内没有响应）`;
   }
+  if (name === "AbortError") return "请求已中止";
   return "无法连接到网关（地址不可达或网络不通）";
+}
+
+/** 把调用方给的 signal 与单次请求的超时合成一个 signal，任一方触发都中止。 */
+export function requestSignal(timeoutMs: number, signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
 export async function sendProbe(
@@ -57,10 +70,10 @@ export async function sendProbe(
   let response: Response;
   try {
     response = await fetchImpl(request.url, {
-      method: "POST",
+      method: request.method ?? "POST",
       headers: request.headers,
       body: request.body,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: requestSignal(timeoutMs),
     });
   } catch (error) {
     throw ConnectionTestError.network(describeFetchFailure(error, timeoutMs), error);
@@ -68,6 +81,12 @@ export async function sendProbe(
 
   // 响应体只在适配器判定结构时使用，不写进错误消息，避免回显上游内容。
   const bodyText = await response.text().catch(() => "");
+
+  // 402 不是「地址或参数写错」：用户改网关配置也不会好，要改的是上游账户的额度。
+  if (response.status === 402) {
+    throw ConnectionTestError.network(`网关返回 402：${QUOTA_EXCEEDED_MESSAGE}`);
+  }
+
   const kind = classifyResponse(response.status, bodyText);
 
   if (kind === "auth") {

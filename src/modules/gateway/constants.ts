@@ -26,10 +26,10 @@ export const GATEWAY_PROTOCOLS = [
     endpoint: "POST <baseUrl>/messages",
   },
   {
-    value: "magpie-mcp",
-    label: "magpie 图片 MCP",
+    value: "magpie-rest",
+    label: "magpie 图片 REST",
     usage: "图片",
-    endpoint: "POST <baseUrl>/mcp/magpie/image",
+    endpoint: "POST <baseUrl>/images/edits",
   },
   {
     value: "magpie-vision",
@@ -72,8 +72,8 @@ export const GATEWAY_ROLES = [
   {
     value: "image",
     label: "图片生成",
-    description: "出成品图：files 参数与参考图交给 magpie 图片接口。",
-    protocol: "magpie-mcp",
+    description: "出成品图：提示词与参考图交给 magpie 的图片 REST 接口。",
+    protocol: "magpie-rest",
     needsModel: true,
     keyLabel: "API Key",
   },

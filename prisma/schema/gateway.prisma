@@ -5,7 +5,7 @@
 // 再维护一份模型能力表只是同一件事的两种说法。
 //
 // `role` = image（图片生成，magpie REST）/ vision（视觉理解，magpie MCP）/ copy（文案，magpie chat），
-// `protocol` 是接口形状（openai-chat / anthropic-messages / magpie-mcp / magpie-vision），
+// `protocol` 是接口形状（openai-chat / anthropic-messages / magpie-rest / magpie-vision），
 // 两个都登记在 `src/modules/gateway/constants.ts`。
 model Gateway {
   id             String         @id @default(uuid())

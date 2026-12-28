@@ -7,7 +7,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { assertStorageSegment, resolveStoragePath } from "@/lib/storage";
-import { readImageDimensions } from "@/modules/image-generation/compress";
+import { readImageDimensions } from "@/modules/gateway/compress";
 import type { StageImage } from "./handlers";
 
 /** 成品图在 `UPLOAD_DIR` 下的子目录。 */
