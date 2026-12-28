@@ -12,6 +12,7 @@
 import { AppError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { listAgentBindingViews } from "@/modules/agent-binding/service";
+import { generateCopyDocIfEnabled } from "@/modules/copy/service";
 import { createVisionClient } from "@/modules/gateway/service";
 import type { VisionAnalyzer } from "@/modules/gateway/vision";
 import { listRuns, startRun, type RunDetail } from "@/modules/pipeline/service";
@@ -370,6 +371,10 @@ export async function approveTask(taskId: string, note = ""): Promise<ApproveRes
   const summary = summarizeChecks(outcomes, CHECK_ITEM_COUNT);
 
   await setTaskStatus(taskId, "done");
+
+  // 任务完成后配套文案自动生成（docs/prd/06-copy.md 的开关）：两支都要走到，
+  // 所以放在这里而不是某个 return 之前。开关关着或入队失败都不影响「通过」本身。
+  await generateCopyDocIfEnabled(taskId);
 
   if (summary.allPassed) {
     return { taskId, status: "done", reviewId: null, summary };

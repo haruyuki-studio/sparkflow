@@ -23,6 +23,12 @@ import {
   saveSeamResult,
 } from "@/modules/validation/repo";
 import { checkItemsOf, judgedItemsOf } from "@/modules/validation/checks";
+import type { CopyClient } from "@/modules/gateway/copy";
+import { findCopyDocRecord, findCopyJobRecord } from "@/modules/copy/repo";
+import { generateCopyDoc } from "@/modules/copy/service";
+import { copyJobStore } from "@/modules/copy/store";
+import { createCopyWorker } from "@/modules/copy/worker";
+import { patchSettings } from "@/modules/setting/service";
 
 /**
  * 五项自检、接缝落差与评审记录的落库（MKACG-1074）。
@@ -71,6 +77,32 @@ function outcomesOf(purpose: TaskPurpose, passAll: boolean) {
     passed: passAll || index === 0,
     reason: passAll || index === 0 ? null : "右上方抱枕比左下角亮一档",
   }));
+}
+
+/** 材质名命中禁用字、商品名一个三字一个两字：修正救不回来，必须整体失败。 */
+const BAD_COPY_DRAFT = {
+  productNames: ["桌布", "布"],
+  materialName: "真皮革",
+  marketingDaily: "云纹落在桌面上。",
+  marketingPromo: "活动进行中。",
+  riskNote: "大促期间主图可替换。",
+};
+
+function fakeCopyClient(payload: unknown): CopyClient {
+  return {
+    async complete() {
+      return JSON.stringify(payload);
+    },
+  };
+}
+
+/** 照 `startCopyWorker` 的做法跑一轮文案队列：认领一条任务，用它自己的生成器产出文案。 */
+async function runCopyQueueOnce(client: CopyClient) {
+  const worker = createCopyWorker({
+    store: copyJobStore,
+    generate: (taskId) => generateCopyDoc(taskId, { client }),
+  });
+  return worker.runOnce();
 }
 
 describe("自检与评审记录（集成）", () => {
@@ -305,5 +337,33 @@ describe("自检与评审记录（集成）", () => {
     expect(calls).toEqual(["check", "review"]);
     expect(on.reviews).toBe(1);
     expect((await listReviews(runOn)).map((review) => review.mode)).toEqual(["auto"]);
+  });
+
+  test("通过之后排的文案生成失败，任务状态与自检结论一个字不动（AC-06-6）", async () => {
+    await patchSettings({ autoCopy: true });
+    const taskId = await seedTask("compose");
+    const runId = await seedDoneRun(taskId, "compose");
+    await saveCheckResults(runId, outcomesOf("compose", false));
+    const checksBefore = await listCheckResults(runId);
+
+    const approved = await approveTask(taskId);
+    expect(approved.status).toBe("done");
+    expect((await findCopyJobRecord(taskId))?.status, "通过之后应当排一条文案生成").toBe(
+      "pending",
+    );
+
+    // 这个文件里别的用例点通过时也会排进文案队列：先清干净，只留这一条，断言才确定。
+    await getDb().copyJob.deleteMany({ where: { taskId: { not: taskId } } });
+
+    // 模型输出不合规：这一轮生成失败，但任务与自检结论必须原样留着（文案是附带产出）。
+    const ran = await runCopyQueueOnce(fakeCopyClient(BAD_COPY_DRAFT));
+    expect(ran).toMatchObject({ ran: true, taskId, status: "failed" });
+    expect((await findCopyJobRecord(taskId))?.status, "任务那条应当落成失败").toBe("failed");
+    expect(await findCopyDocRecord(taskId)).toBeNull();
+
+    const view = await getValidation(taskId);
+    expect(view.status).toBe("done");
+    expect(view.allPassed).toBe(false);
+    expect(await listCheckResults(runId)).toEqual(checksBefore);
   });
 });

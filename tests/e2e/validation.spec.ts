@@ -374,6 +374,8 @@ test("AC-05-8 没有视觉能力时五项显示未判定，接缝落差照算", 
 
 test("AC-05-3 仍有未通过项时点「仍然通过」：任务完成并留下人工结论", async ({ request }) => {
   const stub = await startStubVision();
+  /** 这条用例种的任务会变成 done 并排上文案生成，收尾要清掉，否则同库顺序跑的空态用例读脏。 */
+  let planted: string | null = null;
   try {
     expect(
       (
@@ -384,6 +386,7 @@ test("AC-05-3 仍有未通过项时点「仍然通过」：任务完成并留下
     ).toBe(200);
 
     const taskId = await seedSeamlessTask("亚麻");
+    planted = taskId;
     expect((await request.post(`/api/tasks/${taskId}/runs`)).status()).toBe(202);
     const run = await watchRun(request, taskId, 1);
 
@@ -422,6 +425,9 @@ test("AC-05-3 仍有未通过项时点「仍然通过」：任务完成并留下
     expect(kept.status).toBe("done");
     expect(kept.checks).toBe("5");
   } finally {
+    // 「仍然通过」会在 approve 里排一次文案生成（AC-04-1）；任务和文案都留着的话，
+    // 同库顺序跑的 workbench AC-2-1（文案页空态）会读到这条文案而失败。
+    if (planted) await request.delete(`/api/tasks/${planted}`);
     await stub.close();
   }
 });
