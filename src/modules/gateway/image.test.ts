@@ -72,7 +72,10 @@ function input(overrides: Partial<GenerateImageInput> = {}): GenerateImageInput 
   return { prompt: "提取图案", image: DATA_URL, size: "1536x1152", model: null, ...overrides };
 }
 
-function generator(fetchImpl: typeof fetch, overrides: { requestTimeoutMs?: number } = {}) {
+function generator(
+  fetchImpl: typeof fetch,
+  overrides: { requestTimeoutMs?: number; model?: string | null } = {},
+) {
   return new MagpieImageGenerator({
     baseUrl: "https://magpie.example.com/",
     apiKey: API_KEY,
@@ -106,6 +109,31 @@ describe("AC-REST-1 请求体固定带 watermark:false，一图对一图", () =>
   it("AC-REST-1 快照没有模型时不出现 model 字段（用网关侧默认图片模型）", () => {
     expect(buildImageEditRequest(input({ model: null }))).not.toHaveProperty("model");
     expect(buildImageEditRequest(input({ model: "sensenova-ai/x" })).model).toBe("sensenova-ai/x");
+  });
+
+
+  it("AC-REST-1 网关配置了模型且快照没带时，请求体用网关的模型（PRD 07 图片网关必填模型）", async () => {
+    const { fetchImpl, calls } = scriptedFetch([generated]);
+
+    await generator(fetchImpl, { model: "workbuddy-ai/hy-image-3.5" }).generate(input({ model: null }));
+
+    expect(calls[0].body.model).toBe("workbuddy-ai/hy-image-3.5");
+  });
+
+  it("AC-REST-1 网关与快照都没有模型时请求体不出现 model 字段", async () => {
+    const { fetchImpl, calls } = scriptedFetch([generated]);
+
+    await generator(fetchImpl).generate(input({ model: null }));
+
+    expect(calls[0].body).not.toHaveProperty("model");
+  });
+
+  it("AC-REST-1 快照带了模型时以快照为准，网关模型不覆盖它", async () => {
+    const { fetchImpl, calls } = scriptedFetch([generated]);
+
+    await generator(fetchImpl, { model: "gateway/model" }).generate(input({ model: "snapshot/model" }));
+
+    expect(calls[0].body.model).toBe("snapshot/model");
   });
 
   it("AC-REST-1 尺寸原样转发，不在这里改写（长宽比由 deriveExtractionSize 推导）", () => {

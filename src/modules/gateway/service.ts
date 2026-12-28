@@ -331,6 +331,7 @@ export async function resolveImageGenerator(
   return new MagpieImageGenerator({
     baseUrl: record.baseUrl,
     apiKey,
+    model: record.modelId,
     fetchImpl: options.fetchImpl,
   });
 }

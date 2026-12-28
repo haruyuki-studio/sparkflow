@@ -6,6 +6,26 @@
  * 界面按「未判定」显示，绝不伪造通过）。这么切是因为组件只该决定「铺成什么样」，
  * 规则放进纯函数才守得住单测（AC-3 要求覆盖底部动作、接缝条与删除确认三处）。
  */
+import type { PillTone } from "./Pill";
+
+/**
+ * 状态徽章的语气：任务状态 → Pill 色调（详情页与向导第 3 步共用一张表，AC-D-1 不写颜色字面值）。
+ *
+ * 不在组件里散着写三元表达式：状态多一档时只改这里一处。
+ */
+export function statusPillTone(status: string): PillTone {
+  switch (status) {
+    case "draft":
+    case "running":
+    case "review":
+    case "done":
+      return status;
+    case "failed":
+      return "bad";
+    default:
+      return "neutral";
+  }
+}
 
 export type DetailActionId = "continue" | "approve" | "rework" | "manual-approve" | "delete";
 
