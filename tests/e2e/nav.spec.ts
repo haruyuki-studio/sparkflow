@@ -39,13 +39,13 @@ test("AC-3 根路径跳到工作台，五个入口按 Tab 依次可达且当前�
     await expect(page.getByTestId(`mobile-nav-${entry.href.slice(1)}`)).toHaveCount(1);
   }
 
-  // 键盘顺序：焦点从文档开头依次落在五个导航项上。
+  // 键盘顺序：第一站是「跳到主要内容」（MKACG-1079 加在最前），之后才是五个导航项。
   const reached: (string | null)[] = [];
-  for (let i = 0; i < ENTRIES.length; i += 1) {
+  for (let i = 0; i < ENTRIES.length + 1; i += 1) {
     await page.keyboard.press("Tab");
     reached.push(await page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? null));
   }
-  expect(reached).toEqual(ENTRIES.map((entry) => entry.testId));
+  expect(reached).toEqual(["skip-link", ...ENTRIES.map((entry) => entry.testId)]);
 
   // 当前项唯一：只有工作台带 aria-current="page"。
   const current = page.locator('a[aria-current="page"]');

@@ -18,7 +18,7 @@
 | loading | 按钮文字换成进行中的说法并保持自身宽度（「重做中…」）；区块级用进度条或步骤列表 |
 | 空 | 虚线框（`border-line-strong`）+ 白底 + `text-ink-tertiary`；不放演示数字与占位图 |
 | 错误 | 写清原因与下一步，文字用 `text-danger`；不弹浏览器原生弹窗 |
-| 触控目标 | 按钮与输入框 md 档 44px（≥720 38px）、sm 档 40px（≥720 34px）；列表整行可点区域 ≥44px |
+| 触控目标 | 按钮与输入框 md / sm 两档在 `<720` 都撑满 44px，`≥720` 才回落到 38 / 34px；chip 与搜索框同 44px；开关的可点区域 44×44（视觉轨道仍 42×24）；底部标签项 ≥60px；列表整行可点区域 ≥44px |
 
 ## 1. Button
 
@@ -95,10 +95,20 @@
 
 ## 5. Dialog（弹窗）与二次确认
 
-| 用途 | 组件 | 结构 |
+统一用共用组件 `Dialog`（`src/components/ui/Dialog.tsx`）：传 `title`、`width`、`onClose` 与内容，
+遮罩、面板、标题、`aria-labelledby`、焦点与 Escape 都由它一层管；调用方不再各写一份外壳。
+
+| 用途 | 用法 | 说明 |
 | --- | --- | --- |
-| 二次确认（删除、重做） | `ConfirmDialog` | `OVERLAY_CLASS` + `dialogClass({ width: "md" })` + 标题 + 说明 + 取消/确认 |
-| 业务弹窗（新建/编辑资源夹、开始创作、编辑结果、发布准备、网关） | 页面内客户端组件 | 同上三层；`DIALOG_TITLE_CLASS` 用 `text-heading`；宽度从 `md` / `lg` / `xl` / `2xl` 里按内容选一档：编辑结果与开始创作 `lg`、网关 `xl`、资源夹与发布准备 `2xl` |
+| 二次确认（删除任务、按建议重做、重置演示数据） | `<Dialog title width="md" onClose>` + 说明 + 取消/确认 | 危险操作的确认按钮用 `danger` |
+| 业务弹窗（素材详情、上传素材、网关配置、继续配置） | `<Dialog title width onClose>` | 宽度从 `md` / `lg` / `xl` / `2xl` 里按内容选一档：素材详情 `lg`、上传与二次确认 `md`、网关 `xl`；标题用 `DIALOG_TITLE_CLASS`（`text-heading`） |
+
+`Dialog` 固定做到这几件事（`workbench.md` §9.3 键盘）：
+
+- `role="dialog"` + `aria-modal="true"` + `aria-labelledby` 指向标题 `h2` 的 id，不再另写 `aria-label`；
+- 打开时焦点落**第一个主按钮**：调用方在主按钮上加 `data-dialog-primary`，没有主按钮就落第一个可聚焦控件；
+- `Tab` / `Shift+Tab` 在面板里循环，`Escape` 关闭，点遮罩也关闭；
+- 关闭后焦点回到打开它的那个元素（触发按钮），不回到页面顶部。
 
 - 遮罩 `bg-overlay`；面板 `rounded-xl`（20px）+ `bg-panel` + `shadow-pop`，不出现第二种阴影。
 - **基类不得声明调用方要覆盖的属性**：Tailwind 的同组工具类（例如都是 `max-width`）谁生效取决于

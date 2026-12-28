@@ -199,15 +199,18 @@ function TaskDraftWizard({
         />
       )}
 
-      <div className="flex flex-col gap-2 min-[720px]:flex-row min-[720px]:items-start min-[720px]:justify-between">
+      <div className="flex flex-col items-stretch gap-2 min-[720px]:flex-row min-[720px]:items-start min-[720px]:justify-between">
         {step === 1 ? (
-          <Link href="/tasks" className={buttonClass({ variant: "secondary" })}>
+          <Link
+            href="/tasks"
+            className={buttonClass({ variant: "secondary", className: "w-full min-[720px]:w-auto" })}
+          >
             取消
           </Link>
         ) : (
           <button
             type="button"
-            className={buttonClass({ variant: "secondary" })}
+            className={buttonClass({ variant: "secondary", className: "w-full min-[720px]:w-auto" })}
             onClick={() => setStep(1)}
           >
             <Icon name="back" className="h-4 w-4" />
@@ -219,7 +222,7 @@ function TaskDraftWizard({
           {step === 1 ? (
             <button
               type="button"
-              className={buttonClass({ variant: "primary" })}
+              className={buttonClass({ variant: "primary", className: "w-full min-[720px]:w-auto" })}
               disabled={!ready}
               onClick={() => setStep(2)}
               data-testid="wizard-next"
@@ -229,7 +232,7 @@ function TaskDraftWizard({
           ) : (
             <button
               type="button"
-              className={buttonClass({ variant: "primary" })}
+              className={buttonClass({ variant: "primary", className: "w-full min-[720px]:w-auto" })}
               disabled={submitting}
               onClick={submit}
               data-testid="wizard-submit"

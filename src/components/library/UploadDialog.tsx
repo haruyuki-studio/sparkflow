@@ -1,17 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { Dialog } from "@/components/ui/Dialog";
 import { ErrorState } from "@/components/ui/ErrorState";
 import {
-  DIALOG_TITLE_CLASS,
   FIELD_CLASS,
   HINT_CLASS,
   INPUT_CLASS,
   LABEL_CLASS,
-  OVERLAY_CLASS,
   SELECT_CLASS,
   buttonClass,
-  dialogClass,
 } from "@/components/ui/styles";
 import { fetchJson } from "@/components/api";
 import type { AssetView } from "@/modules/asset/service";
@@ -41,14 +39,6 @@ export function UploadDialog({ onClose, onUploaded }: UploadDialogProps) {
   const [kind, setKind] = useState<AssetKind>(UPLOAD_KIND_OPTIONS[0].value);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
 
   function pickFile(next: File | null) {
     setFile(next);
@@ -86,72 +76,68 @@ export function UploadDialog({ onClose, onUploaded }: UploadDialogProps) {
   }
 
   return (
-    <div className={OVERLAY_CLASS} role="presentation" onClick={onClose}>
-      <div
-        className={dialogClass({ width: "md" })}
-        role="dialog"
-        aria-modal="true"
-        aria-label={LIBRARY_COPY.uploadTitle}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <h2 className={DIALOG_TITLE_CLASS}>{LIBRARY_COPY.uploadTitle}</h2>
-
-        <div className={FIELD_CLASS}>
-          <label className={LABEL_CLASS} htmlFor="asset-upload-file">
-            {LIBRARY_COPY.uploadFileLabel}
-          </label>
-          <input
-            id="asset-upload-file"
-            type="file"
-            accept={UPLOAD_ACCEPT}
-            className={INPUT_CLASS}
-            onChange={(event) => pickFile(event.target.files?.[0] ?? null)}
-          />
-          <span className={HINT_CLASS}>{file ? file.name : uploadLimitsHint()}</span>
-        </div>
-
-        <div className={FIELD_CLASS}>
-          <label className={LABEL_CLASS} htmlFor="asset-upload-name">
-            {LIBRARY_COPY.uploadNameLabel}
-          </label>
-          <input
-            id="asset-upload-name"
-            type="text"
-            className={INPUT_CLASS}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </div>
-
-        <div className={FIELD_CLASS}>
-          <label className={LABEL_CLASS} htmlFor="asset-upload-kind">
-            {LIBRARY_COPY.uploadKindLabel}
-          </label>
-          <select
-            id="asset-upload-kind"
-            className={SELECT_CLASS}
-            value={kind}
-            onChange={(event) => setKind(event.target.value as AssetKind)}
-          >
-            {UPLOAD_KIND_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {error ? <ErrorState message={error} /> : null}
-
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <button type="button" className={buttonClass({ variant: "ghost" })} onClick={onClose}>
-            {LIBRARY_COPY.uploadCancel}
-          </button>
-          <button type="button" className={buttonClass({ variant: "primary" })} disabled={saving} onClick={submit}>
-            {LIBRARY_COPY.uploadSubmit}
-          </button>
-        </div>
+    <Dialog title={LIBRARY_COPY.uploadTitle} width="md" onClose={onClose}>
+      <div className={FIELD_CLASS}>
+        <label className={LABEL_CLASS} htmlFor="asset-upload-file">
+          {LIBRARY_COPY.uploadFileLabel}
+        </label>
+        <input
+          id="asset-upload-file"
+          type="file"
+          accept={UPLOAD_ACCEPT}
+          className={INPUT_CLASS}
+          onChange={(event) => pickFile(event.target.files?.[0] ?? null)}
+        />
+        <span className={HINT_CLASS}>{file ? file.name : uploadLimitsHint()}</span>
       </div>
-    </div>
+
+      <div className={FIELD_CLASS}>
+        <label className={LABEL_CLASS} htmlFor="asset-upload-name">
+          {LIBRARY_COPY.uploadNameLabel}
+        </label>
+        <input
+          id="asset-upload-name"
+          type="text"
+          className={INPUT_CLASS}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </div>
+
+      <div className={FIELD_CLASS}>
+        <label className={LABEL_CLASS} htmlFor="asset-upload-kind">
+          {LIBRARY_COPY.uploadKindLabel}
+        </label>
+        <select
+          id="asset-upload-kind"
+          className={SELECT_CLASS}
+          value={kind}
+          onChange={(event) => setKind(event.target.value as AssetKind)}
+        >
+          {UPLOAD_KIND_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {error ? <ErrorState message={error} /> : null}
+
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button type="button" className={buttonClass({ variant: "ghost" })} onClick={onClose}>
+          {LIBRARY_COPY.uploadCancel}
+        </button>
+        <button
+          type="button"
+          data-dialog-primary
+          className={buttonClass({ variant: "primary" })}
+          disabled={saving}
+          onClick={submit}
+        >
+          {LIBRARY_COPY.uploadSubmit}
+        </button>
+      </div>
+    </Dialog>
   );
 }

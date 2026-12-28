@@ -26,12 +26,13 @@ const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
 };
 
 /**
- * 高度与圆角：md 44 / 40（≥720 收窄到 38 / 34）配 `--radius-md`，sm 用 `--radius-sm`。
- * 两档圆角不同是规范要求（workbench.md §6.2「r-md（sm 用 r-sm）」），不写在共用层。
+ * 高度与圆角：窄屏两档都撑满 44px（workbench.md §9.1），≥720 收窄到 38 / 34。
+ * 圆角 md 配 `--radius-md`、sm 配 `--radius-sm`，是规范要求（workbench.md §6.2
+ * 「r-md（sm 用 r-sm）」），不写在共用层。
  */
 const BUTTON_SIZES: Record<ButtonSize, string> = {
-  md: "min-h-11 rounded-md px-3.5 py-1.5 text-label sm:min-h-[38px]",
-  sm: "min-h-10 rounded-sm px-2.5 py-1 text-label sm:min-h-[34px]",
+  md: "min-h-11 rounded-md px-3.5 py-1.5 text-label min-[720px]:min-h-[38px]",
+  sm: "min-h-11 rounded-sm px-2.5 py-1 text-label min-[720px]:min-h-[34px]",
 };
 
 export interface ButtonClassOptions {
@@ -59,10 +60,10 @@ export function buttonClass({
 const CONTROL_BASE =
   "w-full rounded-md border border-control-border bg-panel px-3 text-control text-ink transition-colors placeholder:text-ink-tertiary hover:border-ink-tertiary disabled:cursor-not-allowed disabled:bg-soft disabled:text-ink-tertiary";
 
-export const INPUT_CLASS = `${CONTROL_BASE} min-h-11 py-1.5 sm:min-h-[38px]`;
+export const INPUT_CLASS = `${CONTROL_BASE} min-h-11 py-1.5 min-[720px]:min-h-[38px]`;
 export const TEXTAREA_CLASS = `${CONTROL_BASE} py-2`;
 /** 原生下拉：右侧留出浏览器箭头的空间（`pr-8`）。 */
-export const SELECT_CLASS = `${CONTROL_BASE} min-h-11 py-1.5 pr-8 sm:min-h-[38px]`;
+export const SELECT_CLASS = `${CONTROL_BASE} min-h-11 py-1.5 pr-8 min-[720px]:min-h-[38px]`;
 /** 勾选框 / 单选框：尺寸固定，选中色走 `accent-ink`，焦点环同样可见。 */
 export const CHECKBOX_CLASS = "h-4 w-4 shrink-0 rounded-xs accent-ink";
 
@@ -81,7 +82,7 @@ export const TEXT_LINK_CLASS =
 
 /** 弹窗遮罩与面板：遮罩用设计变量的半透明色，面板与卡片同一档阴影。 */
 export const OVERLAY_CLASS =
-  "fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-overlay p-4 sm:p-6";
+  "fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-overlay p-4 min-[720px]:p-6";
 export const DIALOG_TITLE_CLASS = "text-heading font-semibold text-ink";
 
 /** 弹窗宽度档位。基类不声明 `max-w-*`，宽度只能从这里选一档。 */
@@ -104,7 +105,7 @@ const DIALOG_WIDTHS: Record<DialogWidth, string> = {
 export function dialogClass(options: { width?: DialogWidth; className?: string } = {}): string {
   const { width = "lg", className } = options;
   return [
-    "w-full space-y-4 rounded-xl bg-panel p-5 shadow-pop sm:p-6",
+    "w-full space-y-4 rounded-xl bg-panel p-5 shadow-pop min-[720px]:p-6",
     DIALOG_WIDTHS[width],
     className ?? "",
   ]
@@ -149,9 +150,10 @@ export function chipClass(pressed: boolean, className?: string): string {
 
 /**
  * 页面主标题的统一样式（工作台、资源夹、任务…）：一屏只有一个 h1，
- * 页码标题用 `text-title`，卡片标题用 `text-heading`，不再各页自选 Tailwind 默认字号。
+ * 卡片标题用 `text-heading`，不再各页自选 Tailwind 默认字号。
+ * 字号按断点走 workbench.md §9.1：窄屏 22（`text-title`），≥720 升到 25（`text-display`）。
  */
-export const PAGE_TITLE_CLASS = "text-title font-semibold text-ink";
+export const PAGE_TITLE_CLASS = "text-title font-bold text-ink min-[720px]:text-display";
 export const PAGE_SUBTITLE_CLASS = "text-body text-ink-secondary";
 
 /** 类型标签（§6.2 `.kind-tag`）：20 高胶囊、`--soft` 底、次级文字，只标「这是什么用途」。 */

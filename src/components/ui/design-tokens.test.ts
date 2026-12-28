@@ -278,6 +278,19 @@ const BUILTIN_SUFFIXES: Record<string, Set<string>> = {
     "solid",
     "hidden",
     "inset",
+    /* 背景图片与裁切：`bg-cover`、`bg-center`、`bg-clip-text` 这类是 Tailwind 内建的图片工具类。 */
+    "cover",
+    "contain",
+    "center",
+    "clip-border",
+    "clip-padding",
+    "clip-content",
+    "clip-text",
+    "no-repeat",
+    "repeat",
+    /* 表格边框合并：`border-collapse` / `border-separate` 不是颜色，也不是令牌。 */
+    "collapse",
+    "separate",
   ]),
   text: new Set(["center", "left", "right", "justify", "start", "end", "balance", "pretty", "wrap", "nowrap", "ellipsis", "clip"]),
   radius: new Set(["none", "full"]),
@@ -354,6 +367,10 @@ describe("AC-D-2 源码引用的令牌 class 都有定义", () => {
       "shadow-panel",
     ]);
     expect(undefinedTokenRefs('<p className="text-panel-title bg-accent-strong border-t-ink-secondary border-r">')).toEqual([]);
+    // 内建的图片与表格工具类不该被当成「已删除的令牌档位」。
+    expect(
+      undefinedTokenRefs('<i className="bg-cover bg-center bg-clip-text border-collapse border-separate">'),
+    ).toEqual([]);
   });
 });
 

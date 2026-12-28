@@ -84,7 +84,8 @@ export function GatewaySection({ initialSlots }: GatewaySectionProps) {
 
       {notice ? <p className={noticeClass(notice.tone)}>{notice.text}</p> : null}
 
-      <div className="grid gap-3 min-[960px]:grid-cols-3">
+      {/* 三张卡按 §9.2 的自动栅格排：窄屏一列，宽到放得下第二张就两列，桌面三列。 */}
+      <div className="grid gap-3 min-[720px]:grid-cols-[repeat(auto-fit,minmax(240px,1fr))]">
         {slots.map((slot) => {
           const detail = lastTestDetail(slot.gateway);
           return (

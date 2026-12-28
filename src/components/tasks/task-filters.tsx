@@ -9,7 +9,8 @@ import { TASK_STATUS_FILTERS } from "@/modules/task/schema";
  *
  * 搜索走原生 GET 表单：列表本来就是按 URL 渲染的服务端页面，
  * 用表单提交让「搜索后的地址」可复制、可刷新，不引状态管理库（AGENTS.md 规则 8）。
- * chip 是链接而不是按钮，选中态用 `aria-pressed` 表达（§9.3）。
+ * chip 是链接而不是按钮（筛选结果是一段可复制、可刷新的地址），选中态用 `aria-current="page"`：
+ * `aria-pressed` 只有按钮类角色支持，挂在 `<a>` 上 axe 会判 critical（MKACG-1079）。
  */
 function filterHref(status: string, q: string): string {
   const params = new URLSearchParams();
@@ -48,7 +49,7 @@ export function TaskFilters({ q, status }: TaskFiltersProps) {
           <li key={filter.value || "all"}>
             <Link
               href={filterHref(filter.value, q)}
-              aria-pressed={filter.value === status}
+              aria-current={filter.value === status ? "page" : undefined}
               className={chipClass(filter.value === status)}
             >
               {filter.label}

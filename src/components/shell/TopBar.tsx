@@ -11,6 +11,9 @@ import { PLUS_ICON } from "./nav-icons";
  * 顶栏（docs/design/workbench.md §2.2）：左侧当前入口的标题与副标题，右侧主操作。
  *
  * - 高度 <720px 56px、≥720px 64px；标题 <720px 17px、≥720px 19px；副标题只在 ≥720px 显示。
+ * - 56px 怎么装得下 44px 的控件（MKACG-1079 定稿）：高度用固定的 `h-14`（border-box，
+ *   已含 1px 下边框），上下内边距收到 `py-1.5`，44px 的按钮与退出刚好落在 44 + 12 = 56 里；
+ *   ≥720px 换成 `h-16`，按钮回落到 36/34px，垂直居中即可。
  * - 主操作是「新建任务」（PRD 01 MUST 5）：工作台、素材库、任务、文案四个入口显示，
  *   <720px 只留图标（文案隐藏），图标按钮带 `aria-label`。
  * - 标题取 `NAV_ITEMS` 里当前入口的名字，所以新增页面只改登记表。
@@ -23,9 +26,10 @@ export function TopBar() {
   return (
     <header
       data-testid="topbar"
-      className="sticky top-0 z-20 flex min-h-14 items-center gap-2.5 border-b border-line bg-bg px-4 py-2 min-[720px]:min-h-16 min-[720px]:gap-4 min-[720px]:px-8">
+      className="sticky top-0 z-20 flex h-14 items-center gap-2.5 border-b border-line bg-bg px-4 py-1.5 min-[720px]:h-16 min-[720px]:gap-4 min-[720px]:px-8"
+    >
       <div className="flex min-w-0 flex-1 items-baseline gap-2">
-        <p className="whitespace-nowrap text-[17px] font-semibold leading-tight text-ink min-[720px]:text-[19px]">
+        <p className="whitespace-nowrap text-heading font-semibold text-ink min-[720px]:text-appbar">
           {item?.label ?? ""}
         </p>
         <span className="hidden truncate text-footnote text-ink-tertiary min-[720px]:inline">
