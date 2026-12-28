@@ -11,8 +11,9 @@
  */
 import sharp from "sharp";
 import { StageError } from "@/lib/job-failure";
-import { IMAGE_ERROR_CODES, type GenerateImageInput, type GeneratedImage, type ImageGenerator } from "./types";
-import { MOCK_SCRIPT_HINTS, hasMockHint, mockDelayMs } from "../mock-script";
+import { UPSTREAM_ERROR_CODES } from "./errors";
+import type { GenerateImageInput, GeneratedImage, ImageGenerator } from "./image-types";
+import { MOCK_SCRIPT_HINTS, hasMockHint, mockDelayMs } from "./mock-script";
 
 /** 尺寸解析不出来时用的边长：正方形，够下游缩略图与落盘用。 */
 const FALLBACK_EDGE = 1024;
@@ -57,7 +58,7 @@ export function mockColorOf(prompt: string): { r: number; g: number; b: number }
 export class MockImageGenerator implements ImageGenerator {
   async generate(input: GenerateImageInput): Promise<GeneratedImage[]> {
     if (hasMockHint(input.prompt, MOCK_SCRIPT_HINTS.failImage)) {
-      throw new StageError(IMAGE_ERROR_CODES.rejected, "上游拒绝了这次生成（mock 脚本触发）");
+      throw new StageError(UPSTREAM_ERROR_CODES.rejected, "上游拒绝了这次生成（mock 脚本触发）");
     }
 
     const delay = mockDelayMs(input.prompt);

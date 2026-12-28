@@ -1,9 +1,9 @@
 /**
- * magpie 的两条 MCP（Streamable HTTP，JSON-RPC）连接测试：
- * 图片 `POST <baseUrl>/mcp/magpie/image`、图片理解 `POST <baseUrl>/mcp/magpie/vision`。
+ * magpie 图片理解 MCP（Streamable HTTP，JSON-RPC）的连接测试：`POST <baseUrl>/mcp/magpie/vision`。
  *
- * 连接测试按 docs/prd/02 SHOULD 发真实请求：`initialize` 确认端点存在，再 `tools/list` 确认这个端点上
- * 确实挂着约定的工具。这里只做连通性判定，不实现出图与识别调用（分别属 `docs/prd/05`、`06`）。
+ * 连接测试按 docs/prd/02 SHOULD 发真实请求：`initialize` 确认端点存在，再 `tools/list` 确认这个
+ * 端点上确实挂着约定的工具 `analyze_image`。出图不走 MCP（见 `image.ts` 与 `adapters/magpie-rest.ts`），
+ * 所以本文件只有视觉这一条。
  *
  * 线上实测（2026-11-20，MKACG-920）：`initialize`、`tools/list`、`tools/call` 不带 key **全部 401**
  * （`no API key was sent`），鉴权是全链路要求。这里每个请求都带 key。
@@ -14,8 +14,6 @@ import { ConnectionTestError, type ProbeDeps, type ProbeRequest, type ProbeTarge
 /** 我们自己开口说话时声明的 MCP 版本；服务端在 `initialize` 回复里给出它选定的版本。 */
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
 
-/** 图片 MCP 的端点路径：连接测试与出图共用（docs/prd/02、05）。 */
-export const MCP_PATH = "/mcp/magpie/image";
 /** 图片理解 MCP 的端点路径：连接测试与视觉提取共用（docs/prd/02、06）。 */
 export const VISION_MCP_PATH = "/mcp/magpie/vision";
 
@@ -63,16 +61,6 @@ function toolsListRequest(
     headers,
     body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
   };
-}
-
-/** 图片 MCP 的 `initialize` 探测请求（单测直接断言形状）。 */
-export function buildInitializeRequest(target: ProbeTarget): ProbeRequest {
-  return initializeRequest(target, MCP_PATH);
-}
-
-/** 图片 MCP 的 `tools/list` 探测请求（单测直接断言形状）。 */
-export function buildToolsListRequest(target: ProbeTarget, sessionId: string | null): ProbeRequest {
-  return toolsListRequest(target, sessionId, MCP_PATH);
 }
 
 export interface JsonRpcEnvelope {
@@ -152,17 +140,6 @@ async function probeMcp(
 
   return `MCP 端点可用（${tools.length} 个工具，含 ${spec.requiredTool}）`;
 }
-
-export const magpieMcpAdapter: ProtocolAdapter = {
-  protocol: "magpie-mcp",
-  async probe(target: ProbeTarget, deps: ProbeDeps = {}): Promise<string> {
-    return probeMcp(target, deps, {
-      path: MCP_PATH,
-      requiredTool: "generate_image",
-      label: "图片 MCP",
-    });
-  },
-};
 
 export const magpieVisionAdapter: ProtocolAdapter = {
   protocol: "magpie-vision",

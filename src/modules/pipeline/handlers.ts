@@ -11,9 +11,9 @@
 import { StageError } from "@/lib/job-failure";
 import { ASSET_KIND_LABELS, type AssetKind } from "@/modules/asset/schema";
 import { getAsset, readAssetFile } from "@/modules/asset/service";
-import { compressForReferenceImage, readImageDimensions } from "@/modules/image-generation/compress";
-import type { GenerateImageInput, ImageGenerator } from "@/modules/image-generation/adapters/types";
-import { resolveImageGenerator } from "@/modules/image-generation/service";
+import { compressForReferenceImage, readImageDimensions } from "@/modules/gateway/compress";
+import type { GenerateImageInput, ImageGenerator } from "@/modules/gateway/image-types";
+import { resolveImageGenerator } from "@/modules/gateway/service";
 import { TASK_PURPOSE_LABELS, type TaskPurpose } from "@/modules/task/schema";
 import { PIPELINE_ERROR_CODES, PURPOSE_PRIMARY_ASSET_ROLE, type StageKey } from "./constants";
 import type { StagePlanEntry } from "./plan";

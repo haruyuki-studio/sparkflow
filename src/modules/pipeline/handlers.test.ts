@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { StageError } from "@/lib/job-failure";
-import { IMAGE_ERROR_CODES } from "@/modules/image-generation/adapters/types";
+import { UPSTREAM_ERROR_CODES } from "@/modules/gateway/errors";
 import type {
   GenerateImageInput,
   GeneratedImage,
   ImageGenerator,
-} from "@/modules/image-generation/adapters/types";
+} from "@/modules/gateway/image-types";
 import { createStageHandlers, type PipelineAssets, type StageContext } from "./handlers";
 import { stagePlanOf } from "./plan";
 import type { PipelineTaskSnapshot } from "./store";
@@ -83,7 +83,7 @@ describe("出图器解析结果不跨执行缓存", () => {
       resolved += 1;
       if (resolved === 1) {
         throw new StageError(
-          IMAGE_ERROR_CODES.gatewayNotConfigured,
+          UPSTREAM_ERROR_CODES.gatewayNotConfigured,
           "还没有配置图片生成网关，请到设置页填写 magpie 网关地址与密钥",
         );
       }

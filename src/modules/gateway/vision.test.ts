@@ -127,6 +127,7 @@ describe("失败分类与消息", () => {
       .analyzeImage({ image: DATA_URL, prompt: "p" })
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(VisionError);
-    expect((error as Error).message).toContain("无法连接到图片理解网关");
+    expect((error as Error).message).toContain("图片理解网关");
+    expect((error as Error).message).toContain("地址不可达或网络不通");
   });
 });

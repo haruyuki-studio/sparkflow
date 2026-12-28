@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { StageError } from "@/lib/job-failure";
-import {
-  IMAGE_FAILURE_FALLBACK_COPY,
-  IMAGE_REJECTION_COPY,
-  describeImageRejection,
-  describeStageFailure,
-} from "./failure";
+import { IMAGE_REJECTION_COPY, describeImageRejection } from "./failure";
 
 /**
  * 生图失败摘要的拼装（MKACG-902 MUST 1、MUST 3）。
@@ -52,28 +46,6 @@ describe("上游拒绝出图时的中文说明", () => {
   it("端点清单里的 /v1beta/models/* 不算在说模型（与连接测试同一份判定）", () => {
     expect(describeImageRejection('{"message":"magpie serves /v1beta/models/*"}')).toBe(
       IMAGE_REJECTION_COPY.request,
-    );
-  });
-});
-
-describe("阶段失败原因能不能直接给用户看", () => {
-  it("适配器抛出的 StageError 已是中文说明，原样使用", () => {
-    const message = "网关鉴权失败（HTTP 401），请到设置页检查网关 API Key";
-
-    expect(describeStageFailure(new StageError("UPSTREAM_AUTH", message))).toBe(message);
-  });
-
-  it("内部异常的消息是英文内部信息，换成中文兜底", () => {
-    const message = describeStageFailure(new TypeError("Cannot read properties of undefined"));
-
-    expect(message).toBe(IMAGE_FAILURE_FALLBACK_COPY);
-    expect(message).toContain("重试");
-    expect(message).not.toContain("Cannot read");
-  });
-
-  it("StageError 的消息是空白时同样换成中文兜底", () => {
-    expect(describeStageFailure(new StageError("STAGE_FAILED", "   "))).toBe(
-      IMAGE_FAILURE_FALLBACK_COPY,
     );
   });
 });

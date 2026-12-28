@@ -1,34 +1,36 @@
 /**
- * magpie 图片 REST 适配器（OpenAI 兼容）：`POST <baseUrl>/v1/images/edits`。
+ * magpie 图片 REST 通道：`POST <baseUrl>/images/edits`，请求体固定带 `watermark: false`。
  *
- * 为什么不再走 MCP 的 `generate_image`（MKACG-1008，2026-11-26 线上实测）：
+ * 为什么走 REST 而不走 MCP 的 `generate_image`（MKACG-1008，2026-11-26 线上实测）：
+ * `generate_image` 的 schema 里**没有** `watermark` 字段，传了被静默丢弃，成品右下角始终带
+ * 「日日新 / senseNova」水印；REST 认 `watermark: false`，实测成品无水印。
  *
- * - `generate_image` 的 schema 里**没有** `watermark` 字段（参数只有 background、complexity、
- *   model、n、prompt、quality、reference_images、resolution、size），传了被静默丢弃，
- *   成品右下角始终带「日日新 / senseNova」水印；
- * - REST 的 `/v1/images/generations` 与 `/v1/images/edits` 认 `watermark: false`，实测成品无水印
- *   （纯色提示词出图后，右下角与背景色有差异的像素占比：不传 4.8%，传 false 0.0%）。
- *
- * 端点就挂在现有网关的 `baseUrl` 上，用同一个密钥，协议值仍是 `magpie-mcp`，
- * **用户不需要重新配置网关**（AC-REST-6）。
+ * Base URL 与另外两条通道同一口径：填到 `/v1`，本文件的路径都拼在它后面
+ * （出图 `/images/edits`、连接测试探 `/models`），不会拼出 `/v1/v1/...`。
  *
  * 其余约定沿用 docs/prd/05：一图对一图（ADR 0008）—— 一次 `generate` 只带一张原图，只要一张成品；
- * 尺寸由上层按原图长宽比推导（`deriveExtractionSize`），本适配器原样转发。
+ * 尺寸由上层按用途推导，本适配器原样转发。
  *
  * REST 是**同步**的：实测单张 31–208 秒（1536×1536，含排队）。所以：
  * - 单次请求超时 5 分钟（`DEFAULT_REQUEST_TIMEOUT_MS`），实测值的 1.4 倍以上；
- * - 调用发生在提取 worker 里，不经过 Next.js 的路由处理，**不触发热 route 超时**；
- * - 不在适配器里盲目重试：一次调用已经几十秒到几分钟，重试会把一条运行翻倍，
- *   而 45 分钟的阶段总超时是硬上限。失败按 `IMAGE_ERROR_CODES` 分类记到条目上，
- *   用户在结果格里点「重试」只重跑那一格（ADR 0005）。
+ * - 调用发生在进程内 worker 里，不经过 Next.js 的路由处理，不触发热 route 超时；
+ * - 不在适配器里盲目重试：一次调用已经几十秒到几分钟，重试会把一条执行翻倍。
+ *   失败按 `UPSTREAM_ERROR_CODES` 分类记到条目上，用户在结果格里点「重试」只重跑那一格。
  */
 import { logger } from "@/lib/logger";
 import { StageError } from "@/lib/job-failure";
-import { describeImageRejection } from "../failure";
-import { IMAGE_ERROR_CODES, type GenerateImageInput, type GeneratedImage, type ImageGenerator } from "./types";
+import { describeImageRejection } from "./failure";
+import {
+  QUOTA_EXCEEDED_MESSAGE,
+  UPSTREAM_ERROR_CODES,
+  errorCodeForStatus,
+  isQuotaExceeded,
+} from "./errors";
+import { describeFetchFailure, requestSignal } from "./adapters/http";
+import type { GenerateImageInput, GeneratedImage, ImageGenerator } from "./image-types";
 
-/** 图生图的 REST 路径：拼在网关 `baseUrl` 后面（线上 `https://magpie.mkacg.com`）。 */
-export const IMAGES_EDITS_PATH = "/v1/images/edits";
+/** 图生图的 REST 路径：拼在网关 `baseUrl`（填到 `/v1`）后面。 */
+export const IMAGES_EDITS_PATH = "/images/edits";
 
 /** 一图对一图固定只要 1 张（ADR 0008）；上游 `n` 上限是 4，这里不放开。 */
 export const IMAGES_PER_CALL = 1;
@@ -52,7 +54,7 @@ export const DEFAULT_REQUEST_TIMEOUT_MS = 5 * 60_000;
 const FALLBACK_MIME_TYPE = "image/png";
 
 /**
- * `/v1/images/edits` 的请求体（AC-REST-1、AC-REST-2）：
+ * `/images/edits` 的请求体（AC-REST-1、AC-REST-2）：
  * 一图对一图 —— `n = 1`，`images` 只有那一张原图（data URL）；`watermark: false` 固定带上。
  * 快照没有模型时不出现 `model` 字段，用网关侧默认图片模型（docs/prd/05 MUST 5）。
  */
@@ -126,31 +128,6 @@ export interface MagpieImageOptions {
   requestTimeoutMs?: number;
 }
 
-function describeFetchFailure(error: unknown, timeoutMs: number): string {
-  const name = (error as { name?: unknown } | null)?.name;
-  if (name === "TimeoutError") {
-    return `请求超时（${Math.round(timeoutMs / 1000)} 秒内没有响应）`;
-  }
-  if (name === "AbortError") return "请求已中止";
-  return "无法连接到网关（地址不可达或网络不通）";
-}
-
-/** 把调用方的 signal 与单次请求超时合成一个 signal。 */
-function requestSignal(timeoutMs: number, signal?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
-}
-
-/**
- * 出图失败的业务子码（docs/prd/05 MUST 7）：
- * 401 / 403 是鉴权；5xx 与网络超时按暂时不可用；其余 4xx 是请求被拒（含模型不存在）。
- */
-export function errorCodeForStatus(status: number): string {
-  if (status === 401 || status === 403) return IMAGE_ERROR_CODES.auth;
-  if (status >= 500) return IMAGE_ERROR_CODES.timeout;
-  return IMAGE_ERROR_CODES.rejected;
-}
-
 export class MagpieImageGenerator implements ImageGenerator {
   private readonly baseUrl: string;
   private readonly apiKey: string;
@@ -183,7 +160,7 @@ export class MagpieImageGenerator implements ImageGenerator {
       });
     } catch (error) {
       throw new StageError(
-        IMAGE_ERROR_CODES.timeout,
+        UPSTREAM_ERROR_CODES.timeout,
         `调用 magpie 出图接口失败：${describeFetchFailure(error, this.requestTimeoutMs)}`,
         { cause: error },
       );
@@ -197,10 +174,11 @@ export class MagpieImageGenerator implements ImageGenerator {
       const reason = parseErrorMessage(bodyText);
       const code = errorCodeForStatus(response.status);
       logger.warn("magpie 出图接口拒绝了请求", { status: response.status, reason });
-      const message =
-        code === IMAGE_ERROR_CODES.auth
+      const message = isQuotaExceeded(response.status)
+        ? QUOTA_EXCEEDED_MESSAGE
+        : code === UPSTREAM_ERROR_CODES.auth
           ? `网关鉴权失败（HTTP ${response.status}），请到设置页检查网关 API Key`
-          : code === IMAGE_ERROR_CODES.timeout
+          : code === UPSTREAM_ERROR_CODES.timeout
             ? "网关暂时不可用，请稍后重试"
             : describeImageRejection(reason);
       throw new StageError(code, `${message}（HTTP ${response.status}）`);
@@ -210,7 +188,7 @@ export class MagpieImageGenerator implements ImageGenerator {
     try {
       payload = JSON.parse(bodyText);
     } catch {
-      throw new StageError(IMAGE_ERROR_CODES.format, "网关没有返回合法的 JSON 回包");
+      throw new StageError(UPSTREAM_ERROR_CODES.format, "网关没有返回合法的 JSON 回包");
     }
 
     const inline = parseInlineImage(payload);
@@ -220,7 +198,7 @@ export class MagpieImageGenerator implements ImageGenerator {
     if (url) return [await this.download(url, signal)];
 
     throw new StageError(
-      IMAGE_ERROR_CODES.format,
+      UPSTREAM_ERROR_CODES.format,
       "网关的回包里既没有图片内容，也没有可下载的图片地址",
     );
   }
@@ -231,10 +209,10 @@ export class MagpieImageGenerator implements ImageGenerator {
     try {
       parsed = new URL(url);
     } catch {
-      throw new StageError(IMAGE_ERROR_CODES.format, "上游返回的图片地址不是合法 URL");
+      throw new StageError(UPSTREAM_ERROR_CODES.format, "上游返回的图片地址不是合法 URL");
     }
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      throw new StageError(IMAGE_ERROR_CODES.format, "上游返回的图片地址不是 http(s) 协议");
+      throw new StageError(UPSTREAM_ERROR_CODES.format, "上游返回的图片地址不是 http(s) 协议");
     }
 
     let response: Response;
@@ -246,7 +224,7 @@ export class MagpieImageGenerator implements ImageGenerator {
       });
     } catch (error) {
       throw new StageError(
-        IMAGE_ERROR_CODES.timeout,
+        UPSTREAM_ERROR_CODES.timeout,
         `下载生成的图片失败：${describeFetchFailure(error, this.requestTimeoutMs)}`,
         { cause: error },
       );
@@ -264,14 +242,14 @@ export class MagpieImageGenerator implements ImageGenerator {
       response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
     if (!contentType.startsWith("image/")) {
       throw new StageError(
-        IMAGE_ERROR_CODES.format,
+        UPSTREAM_ERROR_CODES.format,
         `下载生成的图片失败：上游返回的不是图片（content-type: ${contentType || "未提供"}）`,
       );
     }
 
     const bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.length === 0) {
-      throw new StageError(IMAGE_ERROR_CODES.format, "下载生成的图片失败：网关返回了空文件");
+      throw new StageError(UPSTREAM_ERROR_CODES.format, "下载生成的图片失败：网关返回了空文件");
     }
 
     return { bytes, mimeType: contentType };

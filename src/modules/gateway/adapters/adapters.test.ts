@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { classifyResponse } from "./http";
-import {
-  buildInitializeRequest,
-  buildToolsListRequest,
-  extractToolNames,
-  magpieMcpAdapter,
-  magpieVisionAdapter,
-} from "./magpie-mcp";
+import { magpieRestAdapter, parseModelCount } from "./magpie-rest";
+import { magpieVisionAdapter } from "./magpie-vision";
 import { buildAnthropicMessagesRequest, ANTHROPIC_VERSION } from "./anthropic-messages";
 import { buildOpenAiChatRequest, openAiChatAdapter } from "./openai-chat";
 import { ConnectionTestError, type ProbeTarget } from "./types";
@@ -100,7 +95,7 @@ describe("OpenAI Chat 请求拼装", () => {
     expect(request.url).toBe("https://gw.example.com/v1/chat/completions");
     expect(request.headers.authorization).toBe("Bearer sk-test-local-do-not-use-1234");
     expect(request.headers["content-type"]).toBe("application/json");
-    expect(JSON.parse(request.body)).toEqual({
+    expect(JSON.parse(request.body ?? "")).toEqual({
       model: "gpt-4o-mini",
       messages: [{ role: "user", content: "ping" }],
       max_tokens: 1,
@@ -171,7 +166,7 @@ describe("Anthropic Messages 请求拼装", () => {
     expect(request.headers["x-api-key"]).toBe("sk-test-local-do-not-use-1234");
     expect(request.headers["anthropic-version"]).toBe(ANTHROPIC_VERSION);
     expect(request.headers.authorization).toBeUndefined();
-    expect(JSON.parse(request.body)).toEqual({
+    expect(JSON.parse(request.body ?? "")).toEqual({
       model: "gpt-4o-mini",
       max_tokens: 1,
       messages: [{ role: "user", content: "ping" }],
@@ -179,67 +174,73 @@ describe("Anthropic Messages 请求拼装", () => {
   });
 });
 
-describe("magpie MCP 请求拼装与探测", () => {
-  const imageTarget: ProbeTarget = { ...TARGET, modelId: null };
-
-  it("initialize 用 JSON-RPC，端点固定在 /mcp/magpie/image", () => {
-    const request = buildInitializeRequest(imageTarget);
-    const body = JSON.parse(request.body);
-
-    expect(request.url).toBe("https://gw.example.com/v1/mcp/magpie/image");
-    expect(request.headers.authorization).toBe("Bearer sk-test-local-do-not-use-1234");
-    expect(body.jsonrpc).toBe("2.0");
-    expect(body.method).toBe("initialize");
-    expect(body.params.protocolVersion).toBeTruthy();
-  });
-
-  it("tools/list 带上服务端给的会话 ID", () => {
-    const request = buildToolsListRequest(imageTarget, "session-1");
-
-    expect(request.headers["mcp-session-id"]).toBe("session-1");
-    expect(JSON.parse(request.body).method).toBe("tools/list");
-  });
-
-  it("initialize + tools/list 都成功时返回工具数量（SSE 回包也认）", async () => {
+describe("magpie 图片 REST 探测（docs/prd/02 magpie-rest）", () => {
+  it("只探 GET <baseUrl>/models：地址与密钥，不发真实出图", async () => {
     const { calls, fetchImpl } = fakeFetch([
-      {
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18" } }),
-        headers: { "mcp-session-id": "session-1" },
-      },
-      {
-        body: 'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"generate_image"},{"name":"generation_result"}]}}\n\n',
-      },
+      { body: JSON.stringify({ data: [{ id: "group/a" }, { id: "group/b" }] }) },
     ]);
 
-    await expect(magpieMcpAdapter.probe(imageTarget, { fetchImpl })).resolves.toBe(
-      "MCP 端点可用（2 个工具，含 generate_image）",
+    await expect(magpieRestAdapter.probe(TARGET, { fetchImpl })).resolves.toBe(
+      "图片 REST 接口可用（网关列出 2 个模型）",
     );
-    expect(calls).toHaveLength(2);
-    expect(headersOf(calls[1].init)["mcp-session-id"]).toBe("session-1");
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("https://gw.example.com/v1/models");
+    expect(calls[0].init.method).toBe("GET");
+    expect(headersOf(calls[0].init).authorization).toBe("Bearer sk-test-local-do-not-use-1234");
   });
 
-  it("没有工具时判定为配置错误", async () => {
+  it("地址不需要模型名，模型名缺失也不影响探测", async () => {
+    const { fetchImpl } = fakeFetch([{ body: JSON.stringify({ data: [] }) }]);
+
+    await expect(
+      magpieRestAdapter.probe({ ...TARGET, modelId: null }, { fetchImpl }),
+    ).resolves.toBe("图片 REST 接口可用（网关列出 0 个模型）");
+  });
+
+  it("密钥无效时抛鉴权失败", async () => {
+    const { fetchImpl } = fakeFetch([{ status: 401, body: '{"error":"unauthorized"}' }]);
+
+    await expect(magpieRestAdapter.probe(TARGET, { fetchImpl })).rejects.toMatchObject({
+      kind: "auth",
+    });
+  });
+
+  it("402 说的是上游额度不足，不是地址写错（真实网关会因为上游余额返回 402）", async () => {
     const { fetchImpl } = fakeFetch([
-      { body: JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }) },
-      { body: JSON.stringify({ jsonrpc: "2.0", id: 2, result: { tools: [] } }) },
+      {
+        status: 402,
+        body: JSON.stringify({
+          error: { message: "api.siliconflow.cn: 402 Payment Required: insufficient balance" },
+        }),
+      },
     ]);
 
-    await expect(magpieMcpAdapter.probe(imageTarget, { fetchImpl })).rejects.toMatchObject({
+    const error = (await magpieRestAdapter.probe(TARGET, { fetchImpl }).catch((cause) => cause)) as
+      | ConnectionTestError
+      | undefined;
+
+    expect(error?.kind).toBe("network");
+    expect(error?.message).toContain("402");
+    expect(error?.message).toContain("额度");
+    expect(error?.message).not.toContain("siliconflow");
+  });
+
+  it("回包不是 OpenAI 兼容的模型清单时判为配置错误", async () => {
+    const { fetchImpl } = fakeFetch([{ body: "<html>ok</html>" }]);
+
+    await expect(magpieRestAdapter.probe(TARGET, { fetchImpl })).rejects.toMatchObject({
       kind: "config",
+      message: expect.stringContaining("/v1"),
     });
   });
 
-  it("回应不是 JSON-RPC 时判定为配置错误", async () => {
-    const { fetchImpl } = fakeFetch([{ body: "<html>not found</html>" }]);
-
-    await expect(magpieMcpAdapter.probe(imageTarget, { fetchImpl })).rejects.toMatchObject({
-      kind: "config",
-    });
-  });
-
-  it("extractToolNames 对异常结构返回空数组", () => {
-    expect(extractToolNames({ result: {} })).toEqual([]);
-    expect(extractToolNames({ result: { tools: [{ name: "a" }, {}, null] } })).toEqual(["a"]);
+  it("parseModelCount 只认 data 数组", () => {
+    expect(parseModelCount('{"data":[{"id":"a"}]}')).toBe(1);
+    expect(parseModelCount('{"data":[]}')).toBe(0);
+    expect(parseModelCount('{"models":[]}')).toBeNull();
+    expect(parseModelCount("not json")).toBeNull();
+    expect(parseModelCount("null")).toBeNull();
   });
 });
 
