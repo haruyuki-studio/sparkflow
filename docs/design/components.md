@@ -83,6 +83,16 @@
 - 标签**不接受**颜色字面值或 `className` 覆盖颜色（只允许补布局类）。
 - 状态不只靠颜色：同一行里必须能读到一个状态词。
 
+### 4.1 筛选 chip（可点）
+
+`chipClass(pressed)`——素材库头部的类型筛选按钮，`aria-pressed` 表示是否选中。
+
+- 形状 `rounded-full`、`text-footnote`、`font-semibold`、`min-h-10`：比 `Pill` 高，因为它是可点控件（触控目标）。
+- 选中：`bg-accent-strong` + `text-on-inverse` + `border-accent-strong`；未选中：`bg-panel` + `text-ink-secondary`，
+  悬停换 `border-ink-tertiary` + `text-ink`。
+- 与 `Pill` 的分工：`Pill` 只读展示状态，`chipClass` 是可点筛选；两者都不接受颜色字面值。
+- 选中态必须同时体现在 `aria-pressed` 上，不能只靠颜色区分。
+
 ## 5. Dialog（弹窗）与二次确认
 
 | 用途 | 组件 | 结构 |

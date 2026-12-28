@@ -1,8 +1,9 @@
 /**
- * 素材的持久化（docs/prd/00-overview.md 第 7 节 `asset`）。
+ * 素材表的读写：只做数据访问，筛选条件与业务规则在 `service.ts`。
  */
 import { getDb } from "@/lib/db";
-import type { CreateAssetInput } from "./schema";
+import type { CreateAssetInput, UpdateAssetInput } from "./schema";
+import type { AssetFilter } from "./upload";
 
 export interface AssetRecord {
   id: string;
@@ -26,20 +27,28 @@ const ASSET_SELECT = {
   createdAt: true,
 } as const;
 
-export async function listAssetRecords(kind?: string): Promise<AssetRecord[]> {
+/** 按筛选条件列素材，新的在前（docs/design/workbench.md SHOULD：created_at 倒序）。 */
+export async function listAssetRecords(filter: AssetFilter): Promise<AssetRecord[]> {
   return getDb().asset.findMany({
-    where: kind ? { kind } : undefined,
-    select: ASSET_SELECT,
+    where: {
+      ...(filter.kind ? { kind: filter.kind } : {}),
+      ...(filter.q ? { name: { contains: filter.q, mode: "insensitive" } } : {}),
+    },
     orderBy: { createdAt: "desc" },
+    select: ASSET_SELECT,
   });
 }
 
 export async function findAssetRecord(id: string): Promise<AssetRecord | null> {
-  return getDb().asset.findUnique({ where: { id }, select: ASSET_SELECT });
+  return getDb().asset.findFirst({ where: { id }, select: ASSET_SELECT });
 }
 
 export async function createAssetRecord(input: CreateAssetInput): Promise<AssetRecord> {
   return getDb().asset.create({ data: input, select: ASSET_SELECT });
+}
+
+export async function updateAssetRecord(id: string, input: UpdateAssetInput): Promise<AssetRecord> {
+  return getDb().asset.update({ where: { id }, data: input, select: ASSET_SELECT });
 }
 
 export async function deleteAssetRecord(id: string): Promise<void> {

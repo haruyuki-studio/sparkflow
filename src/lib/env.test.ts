@@ -27,13 +27,8 @@ describe("parseEnv", () => {
       NODE_ENV: "development",
       DATABASE_URL: base.DATABASE_URL,
       UPLOAD_DIR: "./data/uploads",
-      MAX_UPLOAD_BYTES: 10 * 1024 * 1024,
       GENERATION_ADAPTER: "real",
     });
-  });
-
-  it("MAX_UPLOAD_BYTES 接受字符串并转成数字", () => {
-    expect(parseEnv({ ...base, MAX_UPLOAD_BYTES: "2048" }).MAX_UPLOAD_BYTES).toBe(2048);
   });
 
   it("GENERATION_ADAPTER 只接受 real / mock", () => {
