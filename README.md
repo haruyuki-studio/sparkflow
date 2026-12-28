@@ -40,6 +40,7 @@ devcontainer exec --workspace-folder . pnpm dev     # http://localhost:3000，�
 | [docs/k8s.md](docs/k8s.md) | 部署到 Kubernetes：清单位置、环境变量、探针、GHCR 私有包、备份 |
 | [docs/acceptance.md](docs/acceptance.md) | 三层验收、每个功能的 spec、合并协议、全量验收 |
 | [docs/adr/](docs/adr/) | 架构决策记录 |
+| [docs/design/](docs/design/) | 设计规范：设计变量、组件与状态、图片任务工作台设计规范 |
 | [AGENTS.md](AGENTS.md) | 给编码代理的仓库约定 |
 
 ## 技术栈（已定）
