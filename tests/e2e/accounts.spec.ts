@@ -18,9 +18,9 @@ test("AC-11-1 空库首次访问被引导到 /login，注册后自动登录进�
   await page.getByLabel("密码").fill(ACCOUNT.password);
   await page.getByRole("button", { name: "创建账号并进入" }).click();
 
-  await expect(page).toHaveURL("/");
-  // 首页是资源库（AC-14-1.1）；登录后侧栏显示当前用户。
-  await expect(page.getByRole("heading", { name: "资源库" })).toBeVisible();
+  await expect(page).toHaveURL("/workbench");
+  // 首页是工作台（MKACG-1068：/ 跳转 /workbench）；登录后侧栏显示当前用户。
+  await expect(page.getByRole("heading", { name: "今天要处理哪张图？" })).toBeVisible();
   await expect(page.getByText(ACCOUNT.name)).toBeVisible();
 });
 
@@ -63,8 +63,8 @@ test("AC-S1-7 登录页输错密码显示统一文案，不使用浏览器原生
 test("AC-11-4 未登录访问页面 302 到 /login?next=...，接口返回 401 JSON", async ({ page, request }) => {
   await request.post("/api/auth/logout");
 
-  await page.goto("/collections");
-  expect(page.url()).toContain("/login?next=%2Fcollections");
+  await page.goto("/library");
+  expect(page.url()).toContain("/login?next=%2Flibrary");
 
   const apiResponse = await request.get("/api/collections");
   expect(apiResponse.status()).toBe(401);
@@ -74,18 +74,19 @@ test("AC-11-4 未登录访问页面 302 到 /login?next=...，接口返回 401 J
 });
 
 test("AC-11-5 登录后回到 next 指定的站内路径，跨站 next 被忽略", async ({ page, request }) => {
-  await page.goto("/login?next=%2F%3Ffrom%3Dnext");
+  // next 用一个不再跳转的站内路径：若 next 被丢弃，登录只会落到首页 /workbench，断言就失败。
+  await page.goto("/login?next=%2Flibrary");
   await page.getByLabel("邮箱").fill(ACCOUNT.email);
   await page.getByLabel("密码").fill(ACCOUNT.password);
   await page.getByRole("button", { name: "登录" }).click();
-  await expect(page).toHaveURL("/?from=next");
+  await expect(page).toHaveURL("/library");
 
   await request.post("/api/auth/logout");
   await page.goto("/login?next=https%3A%2F%2Fevil.example%2Fphish");
   await page.getByLabel("邮箱").fill(ACCOUNT.email);
   await page.getByLabel("密码").fill(ACCOUNT.password);
   await page.getByRole("button", { name: "登录" }).click();
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL("/workbench");
 });
 
 test("AC-11-6 登出后访问受保护页面被重定向，旧 cookie 调接口返回 401", async ({ page, request }) => {

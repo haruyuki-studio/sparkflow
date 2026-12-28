@@ -38,5 +38,5 @@ export async function loginInBrowser(page: Page): Promise<void> {
   await page.getByLabel("邮箱").fill(ACCOUNT.email);
   await page.getByLabel("密码").fill(ACCOUNT.password);
   await page.getByRole("button", { name: "登录" }).click();
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL("/workbench");
 }

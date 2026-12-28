@@ -1,36 +1,88 @@
 import { describe, expect, it } from "vitest";
-import { NAV_ITEMS, isNavActive } from "./navigation";
+import { NAV_GROUPS, NAV_ITEMS, findNavItem, isNavActive, shouldShowBadge } from "./navigation";
 
 /**
- * 侧栏导航登记表（docs/prd/09 MUST 1、AC-14-1.1）。
- * ADR 0014 之后只剩两个入口：资源库（总资源库照片池）与资源夹；设置从侧栏底部进入。
+ * 顶层导航登记表（docs/design/workbench.md §2.2、§7、MKACG-1068 AC-3）。
+ *
+ * 五项入口与顺序、分段、计数徽标的绑定关系都锁在这里；
+ * 真正的键盘顺序、当前项高亮与断点排版由 `tests/e2e/nav.spec.ts` 在浏览器里断言。
  */
-describe("侧栏导航", () => {
-  it("恰好两个导航项：资源库、资源夹（AC-14-1.1）", () => {
-    expect(NAV_ITEMS.map((item) => item.label)).toEqual(["资源库", "资源夹"]);
+describe("顶层导航登记表", () => {
+  it("恰好五个入口，顺序为工作台、素材库、任务、文案、设置（AC-3）", () => {
+    expect(NAV_ITEMS.map((item) => item.label)).toEqual([
+      "工作台",
+      "素材库",
+      "任务",
+      "文案",
+      "设置",
+    ]);
   });
 
-  it("两个导航项指向两个互不相同的路由", () => {
+  it("五个入口指向五个互不相同的路由，首页是 /workbench", () => {
     const hrefs = NAV_ITEMS.map((item) => item.href);
-    expect(hrefs).toEqual(["/", "/collections"]);
+    expect(hrefs).toEqual(["/workbench", "/library", "/tasks", "/copy", "/settings"]);
     expect(new Set(hrefs).size).toBe(hrefs.length);
   });
 
-  it("两项都带计数，且取自统计接口（AC-14-1.2）", () => {
+  it("分两段：工作区四个入口、配置一段（设置）", () => {
+    expect(NAV_GROUPS.map((group) => group.label)).toEqual(["工作区", "配置"]);
+    expect(NAV_ITEMS.filter((item) => item.group === "workspace")).toHaveLength(4);
+    expect(NAV_ITEMS.filter((item) => item.group === "config").map((item) => item.key)).toEqual([
+      "settings",
+    ]);
+  });
+
+  it("计数徽标只为素材库、任务、文案留位置（PRD 01 MUST 4）", () => {
     const badges = Object.fromEntries(NAV_ITEMS.map((item) => [item.key, item.badge]));
     expect(badges).toEqual({
-      library: "pool",
-      collections: "collections",
+      workbench: null,
+      library: "library",
+      tasks: "tasks",
+      copy: "copy",
+      settings: null,
     });
   });
 
-  it("当前项按路径判定：首页只匹配自己，其余匹配子路径", () => {
-    expect(isNavActive("/", "/")).toBe(true);
-    expect(isNavActive("/", "/collections")).toBe(false);
-    expect(isNavActive("/collections", "/collections")).toBe(true);
-    expect(isNavActive("/collections", "/collections/abc")).toBe(true);
-    expect(isNavActive("/collections", "/settings")).toBe(false);
-    // 前缀相同但不是子路径：不能高亮成别的项。
-    expect(isNavActive("/collections", "/collectionsx")).toBe(false);
+  it("主操作「新建任务」只出现在前四个入口，设置页没有（PRD 01 MUST 5）", () => {
+    expect(NAV_ITEMS.filter((item) => item.mainAction).map((item) => item.key)).toEqual([
+      "workbench",
+      "library",
+      "tasks",
+      "copy",
+    ]);
+  });
+
+  it("移动端标签栏用短文案，「素材库」缩成「素材」", () => {
+    expect(NAV_ITEMS.map((item) => item.shortLabel)).toEqual([
+      "工作台",
+      "素材",
+      "任务",
+      "文案",
+      "设置",
+    ]);
+  });
+
+  it("当前项按路径判定：命中自身与子路径，前缀相同不算", () => {
+    expect(isNavActive("/workbench", "/workbench")).toBe(true);
+    expect(isNavActive("/tasks", "/tasks/new")).toBe(true);
+    expect(isNavActive("/tasks", "/tasks")).toBe(true);
+    expect(isNavActive("/tasks", "/tasksx")).toBe(false);
+    expect(isNavActive("/library", "/workbench")).toBe(false);
+    // 根路径不是导航项，只匹配自己，子路径不能落回任何一项。
+    expect(isNavActive("/", "/workbench")).toBe(false);
+  });
+
+  it("顶栏标题取当前入口：向导与详情页仍归属所属入口", () => {
+    expect(findNavItem("/workbench")?.label).toBe("工作台");
+    expect(findNavItem("/tasks/new")?.label).toBe("任务");
+    expect(findNavItem("/tasks/abc")?.label).toBe("任务");
+    expect(findNavItem("/login")).toBeNull();
+  });
+
+  it("计数为 0 或没有计数时不渲染徽标", () => {
+    expect(shouldShowBadge(0)).toBe(false);
+    expect(shouldShowBadge(undefined)).toBe(false);
+    expect(shouldShowBadge(null)).toBe(false);
+    expect(shouldShowBadge(7)).toBe(true);
   });
 });
