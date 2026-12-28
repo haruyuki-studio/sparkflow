@@ -71,40 +71,64 @@ async function withDb<T>(run: (client: pg.Client) => Promise<T>): Promise<T> {
 }
 
 /**
- * 夹具：一张图案源图 + 一条 compose 任务 + 一条素材槽位。
+/**
+ * 夹具：一条 compose 任务 + 它要的整组素材。
+ *
+ * 贴图合成要「图案源图 + 场景底图」（`TASK_PURPOSE_SLOTS.compose`）：read 段按用途路径
+ * 校验整组素材，少一份就当场失败，所以两个槽位都要有可解码的文件。
  * `material` 同时是给上游的参数与 mock 脚本标记的载体。
  */
 async function seedComposeTask(material: string): Promise<string> {
   const taskId = randomUUID();
-  const assetId = randomUUID();
-  const storageKey = `assets/e2e-${assetId}`;
+  const slots = [
+    { role: "motif", kind: "motif", name: "亚麻纹样", fileName: "e2e-motif.png", color: { r: 120, g: 90, b: 60 } },
+    { role: "scene", kind: "scene", name: "原木桌面", fileName: "e2e-scene.png", color: { r: 190, g: 170, b: 140 } },
+  ];
 
-  const target = path.resolve(UPLOAD_DIR, storageKey);
-  await mkdir(path.dirname(target), { recursive: true });
-  const bytes = await sharp({
-    create: { width: 64, height: 64, channels: 3, background: { r: 120, g: 90, b: 60 } },
-  })
-    .png()
-    .toBuffer();
-  await writeFile(target, bytes);
+  const assets = await Promise.all(
+    slots.map(async (slot) => {
+      const assetId = randomUUID();
+      const storageKey = `assets/e2e-${assetId}`;
+      const target = path.resolve(UPLOAD_DIR, storageKey);
+      await mkdir(path.dirname(target), { recursive: true });
+      const bytes = await sharp({
+        create: { width: 64, height: 64, channels: 3, background: slot.color },
+      })
+        .png()
+        .toBuffer();
+      await writeFile(target, bytes);
+      return { ...slot, assetId, storageKey, bytes };
+    }),
+  );
 
   await withDb(async (client) => {
-    await client.query(
-      `INSERT INTO "asset" (id, name, kind, file_name, storage_key, mime_type, size)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [assetId, "亚麻纹样", "motif", "e2e-motif.png", storageKey, "image/png", bytes.byteLength],
-    );
     await client.query(
       `INSERT INTO "task"
          (id, title, purpose, status, ratio, material, output_size, scene_style, unify_light, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())`,
       [taskId, "亚麻桌布贴图", "compose", "draft", "4:3", material, "1024x1024", null, true],
     );
-    await client.query(`INSERT INTO "task_asset" (task_id, role, asset_id) VALUES ($1, $2, $3)`, [
-      taskId,
-      "motif",
-      assetId,
-    ]);
+
+    for (const asset of assets) {
+      await client.query(
+        `INSERT INTO "asset" (id, name, kind, file_name, storage_key, mime_type, size)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          asset.assetId,
+          asset.name,
+          asset.kind,
+          asset.fileName,
+          asset.storageKey,
+          "image/png",
+          asset.bytes.byteLength,
+        ],
+      );
+      await client.query(`INSERT INTO "task_asset" (task_id, role, asset_id) VALUES ($1, $2, $3)`, [
+        taskId,
+        asset.role,
+        asset.assetId,
+      ]);
+    }
   });
 
   return taskId;
