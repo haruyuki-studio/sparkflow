@@ -1,0 +1,20 @@
+// 评审意见（docs/prd/00-overview.md 第 7 节）。
+//
+// `mode` 说明这一行由谁产出：`auto` 是评审模式自动生成的，`manual` 是用户点
+// 「仍然通过」时记下的人工结论。两种都留在同一张表里，任务详情按时间读出来就是完整过程。
+//
+// `severity` = high（高）/ suggest（建议）/ pass（通过）；`direction` 只在有建议方向时才有值
+// （明暗 / 图案大小 / 肌理轻重 / 底色冷暖），「通过」这条没有方向。
+model Review {
+  id        String   @id @default(uuid())
+  runId     String   @map("run_id")
+  mode      String
+  severity  String
+  direction String?
+  body      String
+  createdAt DateTime @default(now()) @map("created_at")
+  run       Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, createdAt])
+  @@map("review")
+}

@@ -1,79 +1,70 @@
 /**
- * 网关的对外形状：接口与页面只见到这一层。
- * 这里没有 `encryptedApiKey`，也没有解密后的明文 —— 密钥只有掩码与 `hasApiKey`（MUST 1）。
+ * 网关对外视图（docs/prd/00-overview.md 第 7 节 `gateway`）。
+ *
+ * 密钥只给掩码，明文只在服务端发请求时解密（docs/prd/02 MUST 1、7）。
  */
 import { describeSecret } from "@/lib/crypto";
-import {
-  CONNECTION_FAILURE_LABELS,
-  type ConnectionFailureKind,
-  type ConnectionTestOutcome,
-} from "./constants";
-import type { GatewayModelRecord, GatewayRecord } from "./repo";
-import type { GatewayReference } from "./references";
+import { findGatewayRole, findProtocol, type GatewayRole } from "./constants";
+import type { GatewayRecord } from "./repo";
 
-export interface GatewayModelView {
-  id: string;
-  modelId: string;
-  capability: string;
+export interface GatewayLastTestView {
+  ok: boolean;
+  /** 失败原因（上游给的中文说明或超时说明）；成功时是探测拿到的摘要。 */
+  reason: string | null;
+  /** 往返耗时（毫秒）。 */
+  ms: number | null;
+  testedAt: string | null;
 }
 
-export interface ConnectionTestView {
-  outcome: ConnectionTestOutcome;
-  ok: boolean;
-  /** 失败类别的说法（网络错误 / 鉴权失败 / 模型不可用 / 配置错误），成功时为 null。 */
-  failureLabel: string | null;
-  message: string;
-  testedAt: string | null;
+export interface GatewayReferenceView {
+  source: string;
+  name: string;
 }
 
 export interface GatewayView {
   id: string;
+  role: GatewayRole;
+  roleLabel: string;
   name: string;
   protocol: string;
+  protocolLabel: string;
   baseUrl: string;
-  /** 密钥掩码，例如 `••••a1b2`。 */
+  /** `••••` + 末 4 位；无法解密时退化为 `••••`。 */
   apiKeyMask: string;
   hasApiKey: boolean;
-  models: GatewayModelView[];
-  /** 被哪些 Agent 引用；被引用的网关不能删除。 */
-  references: GatewayReference[];
-  lastTest: ConnectionTestView | null;
-}
-
-function failureLabelOf(outcome: ConnectionTestOutcome): string | null {
-  if (outcome === "ok") return null;
-  return CONNECTION_FAILURE_LABELS[outcome as ConnectionFailureKind] ?? null;
-}
-
-function toModelView(model: GatewayModelRecord): GatewayModelView {
-  return { id: model.id, modelId: model.modelId, capability: model.capability };
+  modelId: string | null;
+  lastTest: GatewayLastTestView | null;
+  /** 引用它的 Agent；非空时不能直接删除。 */
+  references: GatewayReferenceView[];
 }
 
 export function toGatewayView(
   record: GatewayRecord,
-  references: GatewayReference[] = [],
+  references: GatewayReferenceView[] = [],
 ): GatewayView {
-  const secret = describeSecret(record.encryptedApiKey);
-  const outcome = (record.lastTestStatus ?? null) as ConnectionTestOutcome | null;
+  const role = findGatewayRole(record.role);
+  const secret = describeSecret(record.apiKeyCipher);
 
   return {
     id: record.id,
+    role: record.role as GatewayRole,
+    roleLabel: role?.label ?? record.role,
     name: record.name,
     protocol: record.protocol,
+    protocolLabel: findProtocol(record.protocol)?.label ?? record.protocol,
     baseUrl: record.baseUrl,
     apiKeyMask: secret.mask,
     hasApiKey: secret.hasApiKey,
-    models: record.models.map(toModelView),
-    references,
+    modelId: record.modelId,
     lastTest:
-      outcome && record.lastTestMessage
+      record.lastTestedAt && record.lastTestOk !== null
         ? {
-            outcome,
-            ok: outcome === "ok",
-            failureLabel: failureLabelOf(outcome),
-            message: record.lastTestMessage,
-            testedAt: record.lastTestedAt ? record.lastTestedAt.toISOString() : null,
+            ok: record.lastTestOk,
+            reason: record.lastTestReason,
+            ms: record.lastTestMs,
+            testedAt: record.lastTestedAt.toISOString(),
           }
         : null,
+    references,
   };
 }

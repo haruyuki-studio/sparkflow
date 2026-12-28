@@ -1,0 +1,17 @@
+// 成品图：一次执行产出一张（docs/prd/00-overview.md 第 7 节）。
+//
+// `run_id` 唯一而不是普通外键：一张成品图 = 一次执行的结果，不存在一次执行两张成品图的读法。
+// 尺寸在建记录时就知道（生成结果自带），所以宽高不留空。
+model Artifact {
+  id         String   @id @default(uuid())
+  runId      String   @unique @map("run_id")
+  storageKey String   @map("storage_key")
+  mimeType   String   @map("mime_type")
+  bytes      Int
+  width      Int
+  height     Int
+  createdAt  DateTime @default(now()) @map("created_at")
+  run        Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@map("artifact")
+}

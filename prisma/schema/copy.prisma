@@ -1,0 +1,15 @@
+// 配套文案：一个任务一份（docs/prd/00-overview.md 第 7 节）。
+//
+// 主键就是 `task_id`：任务与文案一对一，没有版本链（ADR 0010 的文案版本已随重建删除）。
+// `product_names` 存两个备选，用数组而不是两列 —— 备选个数是产品口径，不是表结构。
+model CopyDoc {
+  taskId         String @id @map("task_id")
+  productNames   String[] @map("product_names")
+  materialName   String @map("material_name")
+  marketingDaily String @map("marketing_daily")
+  marketingPromo String @map("marketing_promo")
+  riskNote       String @map("risk_note")
+  task           Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@map("copy_doc")
+}

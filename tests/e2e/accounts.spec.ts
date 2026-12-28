@@ -66,7 +66,8 @@ test("AC-11-4 未登录访问页面 302 到 /login?next=...，接口返回 401 J
   await page.goto("/library");
   expect(page.url()).toContain("/login?next=%2Flibrary");
 
-  const apiResponse = await request.get("/api/collections");
+  // 资源夹接口随 MKACG-1067 的数据模型重建删除，改用一个仍然存在的受保护接口。
+  const apiResponse = await request.get("/api/settings");
   expect(apiResponse.status()).toBe(401);
   expect(apiResponse.headers()["content-type"]).toContain("application/json");
   const body = (await apiResponse.json()) as { error: { code: string } };
@@ -99,7 +100,8 @@ test("AC-11-6 登出后访问受保护页面被重定向，旧 cookie 调接口�
   await page.goto("/");
   expect(page.url()).toContain("/login");
 
-  const stale = await request.get("/api/features", {
+  // 取一个仍然存在的受保护接口：功能开关接口随 MKACG-1067 的数据模型重建删除。
+  const stale = await request.get("/api/settings", {
     headers: { cookie: `sparkflow_session=${sessionCookie?.value}` },
   });
   expect(stale.status()).toBe(401);

@@ -1,0 +1,14 @@
+// 通用设置：键值对（docs/prd/00-overview.md 第 7 节）。
+//
+// 一个表装三类设置：通用规则七项、功能开关三项、默认参数三项。键名登记在
+// `src/modules/setting/registry.ts`，页面按登记表渲染，不在代码里散写字符串。
+//
+// `value` 用 Json：有的是布尔（开关），有的是数值或字符串（默认比例、默认输出尺寸），
+// 都从同一个登记表读，不为三种类型开三张表。
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("setting")
+}

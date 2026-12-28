@@ -1,0 +1,50 @@
+// 执行与执行阶段（docs/prd/00-overview.md 第 7 节）。
+//
+// 一次「执行」（run）= 任务下的一次完整加工尝试；重做是新建一次执行，旧执行与它的
+// 成品图、自检、评审一起保留 —— 所以这里没有「重跑某个阶段」的入口。
+// `attempt` 从 1 递增且不复用：删掉第 2 次执行后，下一次仍是第 3 次。
+//
+// 一次执行固定四条阶段（`run_stage`），阶段的 key 从池子里按用途各取四段，
+// 池子与取值顺序登记在 `src/modules/pipeline/constants.ts`。
+model Run {
+  id         String       @id @default(uuid())
+  taskId     String       @map("task_id")
+  attempt    Int
+  // pending / running / done / failed，登记在 src/modules/pipeline/constants.ts。
+  status     String       @default("pending")
+  startedAt  DateTime?    @map("started_at")
+  finishedAt DateTime?    @map("finished_at")
+  // { code, message, at }：失败时的可读原因。
+  error      Json?
+  task       Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  stages     RunStage[]
+  artifact   Artifact?
+  checks     CheckResult[]
+  seam       SeamResult?
+  reviews    Review[]
+
+  @@unique([taskId, attempt])
+  @@map("run")
+}
+
+// 执行内的一条阶段记录：状态、执行日志、失败原因与起止时间。
+//
+// 顺序不靠列：一次执行的四条阶段由阶段计划固定（`src/modules/pipeline/constants.ts`），
+// 读出来时按计划的顺序排。`(run_id, key)` 唯一，重复写同一条阶段是更新而不是新增。
+model RunStage {
+  id         String    @id @default(uuid())
+  runId      String    @map("run_id")
+  // read / compose / selfcheck / weave / fiber / tile / seamcheck / scene / enlight / emit。
+  key        String
+  name       String
+  // pending / running / done / failed。
+  status     String    @default("pending")
+  log        String?
+  error      Json?
+  startedAt  DateTime? @map("started_at")
+  finishedAt DateTime? @map("finished_at")
+  run        Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, key])
+  @@map("run_stage")
+}

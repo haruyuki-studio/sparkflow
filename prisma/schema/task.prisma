@@ -1,0 +1,46 @@
+// 任务与任务的素材槽位（docs/prd/00-overview.md 第 7 节）。
+//
+// 一个任务 = 一个用途 + 一组素材槽位 + 一份参数 + 一条状态。
+// 参数列都可空：第 1 步「素材与用途」建任务时还没有参数，第 2 步才填。
+//
+// `status` 五值由执行结果派生，界面不直接写（`src/modules/task/schema.ts` 登记取值）：
+// `draft` / `running` / `review` / `done` / `failed`。
+model Task {
+  id         String      @id @default(uuid())
+  title      String
+  // compose（贴图合成）/ white（白底处理）/ seamless（四方连续）/ scene（生成场景）。
+  purpose    String
+  status     String      @default("draft")
+  ratio      String?
+  material   String?
+  outputSize String?     @map("output_size")
+  sceneStyle String?     @map("scene_style")
+  unifyLight Boolean?    @map("unify_light")
+  createdAt  DateTime    @default(now()) @map("created_at")
+  updatedAt  DateTime    @updatedAt @map("updated_at")
+  assets     TaskAsset[]
+  runs       Run[]
+  copyDoc    CopyDoc?
+
+  @@index([status, createdAt])
+  @@index([purpose])
+  @@map("task")
+}
+
+// 任务的素材槽位：一个槽位一张素材，`role` 决定是哪一格。
+//
+// 主键是（任务 × 槽位）而不是（任务 × 素材）：同一用途里图案源图与场景底图各一格，
+// 换图是改这一行的 `asset_id`，不会堆出两行。
+// `role` 必须与 `asset.kind` 一致，由服务层校验（数据库无法跨表约束）。
+model TaskAsset {
+  taskId  String @map("task_id")
+  role    String
+  assetId String @map("asset_id")
+  task    Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  // 素材被任务引用时不能删：先解绑再删，避免任务里出现空槽位却看不出原因。
+  asset   Asset  @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@id([taskId, role])
+  @@index([assetId])
+  @@map("task_asset")
+}

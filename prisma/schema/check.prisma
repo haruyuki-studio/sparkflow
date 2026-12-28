@@ -1,0 +1,33 @@
+// 自检与接缝落差判定（docs/prd/00-overview.md 第 7 节）。
+//
+// 自检对**成品图**判定，不占执行阶段：一次执行落盘之后固定写五条，每条带
+// 「什么样算通过」的说明（`label`）与未通过原因（`reason`）。
+// 五项清单由用途决定，登记在 `src/modules/pipeline/constants.ts`。
+model CheckResult {
+  id     String  @id @default(uuid())
+  runId  String  @map("run_id")
+  key    String
+  label  String
+  passed Boolean
+  reason String?
+  run    Run     @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, key])
+  @@map("check_result")
+}
+
+// 接缝落差判定：只有四方连续产出这一条，所以 `run_id` 唯一。
+//
+// `ratio` 是首末列色差与图内相邻列色差的比值，`threshold` 是判据（1.3）；
+// 两个值都落库，改判据时旧记录仍能解释当时的结论。
+model SeamResult {
+  id        String  @id @default(uuid())
+  runId     String  @unique @map("run_id")
+  ratio     Float
+  threshold Float
+  passed    Boolean
+  reason    String?
+  run       Run     @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@map("seam_result")
+}

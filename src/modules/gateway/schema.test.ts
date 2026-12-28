@@ -1,92 +1,50 @@
 import { describe, expect, it } from "vitest";
-import {
-  createGatewayModelSchema,
-  createGatewaySchema,
-  normalizeBaseUrl,
-  updateGatewaySchema,
-} from "./schema";
+import { normalizeBaseUrl, saveGatewaySchema } from "./schema";
 
-describe("Base URL 归一化与校验", () => {
-  it("去掉尾部斜杠，避免拼出双斜杠", () => {
-    expect(normalizeBaseUrl("https://gw.example.com/")).toBe("https://gw.example.com");
-    expect(normalizeBaseUrl("  https://gw.example.com//  ")).toBe("https://gw.example.com");
+/**
+ * 网关写入参数（docs/prd/07-settings.md「模型网关」）。
+ *
+ * 两条边界值得单测：末尾斜杠会被拼成 `//chat/completions`；模型名允许为空，
+ * 但空串要落成 null 而不是 `""`，否则「使用网关默认」这类判断会漏。
+ */
+describe("normalizeBaseUrl", () => {
+  it("去首尾空白与末尾斜杠", () => {
+    expect(normalizeBaseUrl("  https://api.example.com/  ")).toBe("https://api.example.com");
+    expect(normalizeBaseUrl("https://api.example.com///")).toBe("https://api.example.com");
   });
 
-  it("创建时归一化 Base URL", () => {
-    const parsed = createGatewaySchema.parse({
-      name: "  测试网关 ",
-      protocol: "openai-chat",
-      baseUrl: "https://gw.example.com/v1/",
-      apiKey: " sk-local-test-key-9f8e7d6c5b4a4321cdef ",
-    });
-
-    expect(parsed.baseUrl).toBe("https://gw.example.com/v1");
-    expect(parsed.name).toBe("测试网关");
-    expect(parsed.apiKey).toBe("sk-local-test-key-9f8e7d6c5b4a4321cdef");
-  });
-
-  it("拒绝非 http(s) 与非 URL", () => {
-    expect(() =>
-      createGatewaySchema.parse({
-        name: "x",
-        protocol: "openai-chat",
-        baseUrl: "ftp://gw.example.com",
-        apiKey: "k",
-      }),
-    ).toThrowError(/http/);
-
-    expect(() =>
-      createGatewaySchema.parse({
-        name: "x",
-        protocol: "openai-chat",
-        baseUrl: "gw.example.com",
-        apiKey: "k",
-      }),
-    ).toThrowError(/http\(s\)|http/);
-  });
-
-  it("创建时必须填密钥，接口形状必须是已登记的取值", () => {
-    expect(() =>
-      createGatewaySchema.parse({
-        name: "x",
-        protocol: "openai-chat",
-        baseUrl: "https://gw.example.com",
-        apiKey: "   ",
-      }),
-    ).toThrowError(/API Key/);
-
-    expect(() =>
-      createGatewaySchema.parse({
-        name: "x",
-        protocol: "grpc",
-        baseUrl: "https://gw.example.com",
-        apiKey: "k",
-      }),
-    ).toThrowError(/接口形状/);
-  });
-
-  it("编辑时所有字段可省略，密钥留空也是合法输入（等于保留原密钥）", () => {
-    expect(updateGatewaySchema.parse({})).toEqual({});
-    expect(updateGatewaySchema.parse({ apiKey: "" })).toEqual({ apiKey: "" });
-    expect(updateGatewaySchema.parse({ name: "改名" })).toEqual({ name: "改名" });
+  it("路径中间的斜杠不动", () => {
+    expect(normalizeBaseUrl("https://api.example.com/v1/")).toBe("https://api.example.com/v1");
   });
 });
 
-describe("模型条目", () => {
-  it("能力必须是已登记的标签", () => {
-    expect(createGatewayModelSchema.parse({ modelId: "gpt-4o", capability: "text" })).toEqual({
-      modelId: "gpt-4o",
-      capability: "text",
+describe("saveGatewaySchema", () => {
+  it("接受 http(s) 地址并把地址规整成无尾斜杠", () => {
+    const parsed = saveGatewaySchema.parse({
+      name: " 图片网关 ",
+      baseUrl: "https://api.example.com/",
+      apiKey: "sk-key",
+      modelId: "seedream-4",
     });
-
-    expect(() =>
-      createGatewayModelSchema.parse({ modelId: "gpt-4o", capability: "multimodal" }),
-    ).toThrowError(/模型能力/);
+    expect(parsed.name).toBe("图片网关");
+    expect(parsed.baseUrl).toBe("https://api.example.com");
+    expect(parsed.modelId).toBe("seedream-4");
   });
 
-  it("模型 ID 不能为空", () => {
-    expect(() => createGatewayModelSchema.parse({ modelId: "  ", capability: "text" })).toThrowError(
-      /模型 ID/,
-    );
+  it("模型名留空落成 null（magpie MCP 这类协议不需要模型名）", () => {
+    expect(saveGatewaySchema.parse({ name: "a", baseUrl: "https://a.com", modelId: "" }).modelId).toBeNull();
+    expect(saveGatewaySchema.parse({ name: "a", baseUrl: "https://a.com" }).modelId).toBeUndefined();
+  });
+
+  it("密钥可以不给：编辑时留空表示保留原密钥，由服务层判定新建必填", () => {
+    expect(saveGatewaySchema.safeParse({ name: "a", baseUrl: "https://a.com" }).success).toBe(true);
+  });
+
+  it("拒绝空名称、非 http(s) 地址与空密钥", () => {
+    expect(saveGatewaySchema.safeParse({ name: " ", baseUrl: "https://a.com" }).success).toBe(false);
+    expect(saveGatewaySchema.safeParse({ name: "a", baseUrl: "ftp://a.com" }).success).toBe(false);
+    expect(
+      saveGatewaySchema.safeParse({ name: "a", baseUrl: "https://a.com", apiKey: " " }).success,
+    ).toBe(false);
   });
 });

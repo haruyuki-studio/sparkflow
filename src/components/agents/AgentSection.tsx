@@ -1,124 +1,62 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { fetchJson } from "@/components/api";
-import { ErrorState } from "@/components/ui/ErrorState";
-import { buttonClass } from "@/components/ui/styles";
-import { LoadingState } from "@/components/ui/LoadingState";
-import type { AgentConfigView, AgentModelCandidate } from "@/modules/agent-config/view";
-import { AgentCard, type AgentGatewayOption } from "./AgentCard";
-
-export interface AgentSectionProps {
-  /** 首屏数据由服务端页面读好再传进来，客户端只负责交互后的刷新。 */
-  initialAgents: AgentConfigView[];
-  /** 首屏可绑定的网关；刷新时重新读，新增或删掉的网关立刻在页面上可见。 */
-  gatewayOptions: AgentGatewayOption[];
-}
-
-async function fetchCandidates(
-  agents: readonly AgentConfigView[],
-): Promise<Record<string, AgentModelCandidate[]>> {
-  const entries = await Promise.all(
-    agents.map(async (agent) => {
-      const body = await fetchJson<{ models: AgentModelCandidate[] }>(
-        `/api/agents/models?type=${agent.type}`,
-      );
-      return [agent.type, body.models] as const;
-    }),
-  );
-  return Object.fromEntries(entries);
-}
-
-async function fetchGatewayOptions(): Promise<AgentGatewayOption[]> {
-  const body = await fetchJson<{ gateways: { id: string; name: string }[] }>("/api/gateways");
-  return body.gateways.map(({ id, name }) => ({ id, name }));
-}
-
 /**
- * 设置页「Agent」区块：图片提取 Agent 的配置表单（docs/prd/03-agent-config.md）。
- * 区块之间不互相内联逻辑：这里只经各自接口读写，不让 Agent 区块去调用网关区块的组件。
+ * Agent 绑定区块（docs/prd/07-settings.md「Agent 绑定」）。
+ *
+ * 三个角色各一张卡：选一个同用途的网关，写一段提示词。没绑网关的卡显示「未绑定」，
+ * 执行链路据此判定整条链路能不能跑。
  */
-export function AgentSection({ initialAgents, gatewayOptions }: AgentSectionProps) {
-  const [agents, setAgents] = useState<AgentConfigView[]>(initialAgents);
-  const [gateways, setGateways] = useState<AgentGatewayOption[]>(gatewayOptions);
-  const [candidates, setCandidates] = useState<Record<string, AgentModelCandidate[]>>({});
-  const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+import { useState } from "react";
 
-  useEffect(() => {
-    let cancelled = false;
+import { fetchJson } from "@/components/api";
+import type { AgentBindingView } from "@/modules/agent-binding/view";
+import type { GatewayView } from "@/modules/gateway/view";
+import { AgentCard } from "./AgentCard";
 
-    fetchCandidates(initialAgents)
-      .then((next) => {
-        if (!cancelled) setCandidates(next);
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : "加载模型候选失败");
-      });
+interface AgentSectionProps {
+  initialAgents: AgentBindingView[];
+  gateways: GatewayView[];
+}
 
-    return () => {
-      cancelled = true;
-    };
-  }, [initialAgents]);
+export function AgentSection({ initialAgents, gateways }: AgentSectionProps) {
+  const [agents, setAgents] = useState(initialAgents);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  /**
-   * 网关与候选模型在打开页面时读一次。网关区块里刚加或刚删了网关，点这里重新读：
-   * 单刷新模型不够 —— 下拉里的网关选项也来自首屏数据，不一起刷新会留下删不掉的旧选项。
-   */
-  async function refreshReferenceData() {
-    setRefreshing(true);
-    setError(null);
-    try {
-      const [nextGateways, nextCandidates] = await Promise.all([
-        fetchGatewayOptions(),
-        fetchCandidates(agents),
-      ]);
-      setGateways(nextGateways);
-      setCandidates(nextCandidates);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "加载网关与模型清单失败");
-    } finally {
-      setRefreshing(false);
-    }
+  async function reload() {
+    const data = await fetchJson<{ agents: AgentBindingView[] }>("/api/agents");
+    setAgents(data.agents);
   }
 
-  function applyAgent(updated: AgentConfigView) {
-    setAgents((current) =>
-      current.map((agent) => (agent.type === updated.type ? updated : agent)),
-    );
-  }
+  const unbound = agents.filter((agent) => !agent.ready);
 
   return (
-    <section aria-label="Agent 配置" className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h2 className="text-heading font-semibold text-ink">Agent</h2>
-          <p className="max-w-2xl text-body text-ink-secondary">
-            固定的图片提取 Agent。模型可以留空，表示用网关侧的默认图片模型。创建任务时按这里的配置固化成快照，
-            之后修改不影响已创建的任务。
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void refreshReferenceData()}
-          disabled={refreshing}
-          className={buttonClass({ variant: "secondary" })}
-        >
-          {refreshing ? "加载中…" : "刷新网关与模型"}
-        </button>
+    <section className="space-y-3">
+      <div className="space-y-1">
+        <h2 className="text-heading font-semibold text-ink">Agent 绑定</h2>
+        <p className="text-footnote text-ink-tertiary">
+          每个角色绑一个同用途的网关，并写一段提示词。三个都绑好才能执行任务。
+        </p>
       </div>
 
-      {error ? <ErrorState message={error} /> : null}
-      {refreshing ? <LoadingState label="正在刷新网关与模型清单…" /> : null}
+      {unbound.length > 0 ? (
+        <p className="text-footnote text-warning">
+          还有 {unbound.length} 个 Agent 没有绑定网关：
+          {unbound.map((agent) => agent.label).join("、")}
+        </p>
+      ) : null}
 
-      <div className="space-y-4">
+      {notice ? <p className="text-footnote text-ink-secondary">{notice}</p> : null}
+
+      <div className="grid gap-3">
         {agents.map((agent) => (
           <AgentCard
-            key={agent.type}
+            key={agent.role}
             agent={agent}
-            gateways={gateways}
-            candidates={candidates[agent.type] ?? []}
-            onSaved={applyAgent}
+            gateways={gateways.filter((gateway) => gateway.role === agent.gatewayRole)}
+            onSaved={async (text) => {
+              await reload();
+              setNotice(text);
+            }}
           />
         ))}
       </div>
