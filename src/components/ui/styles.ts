@@ -130,6 +130,23 @@ export function noticeClass(tone: NoticeTone, className?: string): string {
 }
 
 /**
+ * 筛选 chip（素材库的类型筛选）：圆角胶囊，选中为实心强调底。
+ * 选中态同时写 `aria-pressed`，不靠颜色单独传达（AC-D-6）。
+ */
+export function chipClass(pressed: boolean, className?: string): string {
+  return [
+    "inline-flex min-h-10 items-center rounded-full border px-3 text-footnote font-semibold transition-colors",
+    pressed
+      ? "border-accent-strong bg-accent-strong text-on-inverse"
+      : "border-control-border bg-panel text-ink-secondary hover:border-ink-tertiary hover:text-ink",
+    className ?? "",
+  ]
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
  * 页面主标题的统一样式（工作台、资源夹、任务…）：一屏只有一个 h1，
  * 页码标题用 `text-title`，卡片标题用 `text-heading`，不再各页自选 Tailwind 默认字号。
  */

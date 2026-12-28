@@ -20,8 +20,6 @@ const envSchema = z.object({
     .min(32, "AUTH_SECRET 至少 32 个字符（可用 openssl rand -base64 48 生成）"),
   /** 是否信任反向代理注入的 `x-forwarded-for`（登录限速用）。直连部署保持 false。 */
   TRUST_PROXY: z.enum(["true", "false"]).default("false"),
-  /** 上传大小上限，业务层校验时使用。 */
-  MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(10 * 1024 * 1024),
   /** 外部模型适配器：`mock` 用于自动化验收，不消耗真实额度。 */
   GENERATION_ADAPTER: z.enum(["real", "mock"]).default("real"),
   /** 版本号覆盖；未设置时取 package.json 的 version。 */

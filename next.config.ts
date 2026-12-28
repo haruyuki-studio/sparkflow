@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   experimental: {
     // 会话校验在 src/proxy.ts 里对所有 /api 生效，它会先读完请求体；默认 10MB 上限会把
     // 「多张原图一起上传」在解析前截断，导致超限文件拿到「表单无法解析」而不是大小上限提示。
-    // 单张上限仍由 MAX_UPLOAD_BYTES 在业务层逐张校验，这里只留出多张上传的总量余量。
+    // 单张上限由素材模块的 MAX_ASSET_BYTES 在业务层逐张校验，这里只留出多张上传的总量余量。
     proxyClientMaxBodySize: "64mb",
   },
   // e2e 与容器内都用 127.0.0.1 访问 dev server。
