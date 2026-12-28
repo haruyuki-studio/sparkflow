@@ -156,10 +156,23 @@ export function route<Context = unknown>(handler: RouteHandler<Context>): RouteH
   };
 }
 
-/** 读取 JSON 请求体；格式错误也算参数校验失败，不落到 500。 */
-export async function readJson(request: Request): Promise<unknown> {
+/**
+ * 读取 JSON 请求体；格式错误也算参数校验失败，不落到 500。
+ *
+ * `optional: true` 表示这个接口没有请求体也合法（例如只点一个按钮的动作），
+ * 空体按 `{}` 处理；写了但写坏的内容仍然算参数校验失败。
+ */
+export async function readJson(
+  request: Request,
+  options: { optional?: boolean } = {},
+): Promise<unknown> {
+  const text = await request.text();
+  if (text.trim() === "") {
+    if (options.optional) return {};
+    throw AppError.validationFailed("请求体必须是合法的 JSON");
+  }
   try {
-    return await request.json();
+    return JSON.parse(text);
   } catch {
     throw AppError.validationFailed("请求体必须是合法的 JSON");
   }

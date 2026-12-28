@@ -1,8 +1,9 @@
 // 自检与接缝落差判定（docs/prd/00-overview.md 第 7 节）。
 //
-// 自检对**成品图**判定，不占执行阶段：一次执行落盘之后固定写五条，每条带
+// 自检对**成品图**判定，不占执行阶段：一次执行落盘之后按用途写五条（没有视觉能力时不写，
+// 界面按「未判定」显示，绝不伪造通过），每条带
 // 「什么样算通过」的说明（`label`）与未通过原因（`reason`）。
-// 五项清单由用途决定，登记在 `src/modules/pipeline/constants.ts`。
+// 五项清单由用途决定，登记在 `src/modules/validation/constants.ts`。
 model CheckResult {
   id     String  @id @default(uuid())
   runId  String  @map("run_id")

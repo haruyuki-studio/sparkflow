@@ -11,6 +11,8 @@
  */
 import { failureFrom, failureRecord, runWithTimeout } from "@/lib/job-failure";
 import { logger } from "@/lib/logger";
+import type { TaskPurpose } from "@/modules/task/purposes";
+import { judgeRun } from "@/modules/validation/service";
 import { writeArtifactFile } from "./artifact";
 import {
   DEFAULT_POLL_INTERVAL_MS,
@@ -31,7 +33,27 @@ export interface PipelineWorkerOptions {
   stageTimeoutMs?: number;
   /** 成品图落盘，默认写 `UPLOAD_DIR/artifacts/`（单测注入内存实现）。 */
   writeArtifact?: typeof writeArtifactFile;
+  /** 成品图落盘之后的判定，默认走 `src/modules/validation`（单测注入假实现）。 */
+  judge?: JudgeHook;
 }
+
+/** 一次判定的输入：刚落盘的那张成品图，和它属于哪次执行。 */
+export interface JudgeHookInput {
+  readonly runId: string;
+  readonly attempt: number;
+  readonly purpose: TaskPurpose;
+  readonly image: StageImage;
+}
+
+/**
+ * 五项自检、接缝落差与评审的入口（`docs/prd/05-validation.md`）。
+ *
+ * 判定失败不改变执行结果：阶段都跑完了、图也落盘了，判定只是给面板的结论。
+ */
+export type JudgeHook = (input: JudgeHookInput) => Promise<unknown>;
+
+const defaultJudge: JudgeHook = async (input) =>
+  judgeRun({ runId: input.runId, purpose: input.purpose, image: input.image });
 
 export interface RunOnceResult {
   /** 这一轮有没有跑过一条执行。false 表示队列空了。 */
@@ -51,6 +73,7 @@ export function createPipelineWorker(options: PipelineWorkerOptions): PipelineWo
   const now = options.now ?? (() => new Date());
   const stageTimeoutMs = options.stageTimeoutMs ?? STAGE_TIMEOUT_MS;
   const writeArtifact = options.writeArtifact ?? writeArtifactFile;
+  const judge = options.judge ?? defaultJudge;
 
   /** 一版成品图落盘并记账；没有图就是这一版没生成成功，不能拿旧图冒充（PRD MUST NOT）。 */
   async function saveArtifactOf(claimed: ClaimedRun, image: StageImage | undefined): Promise<void> {
@@ -137,6 +160,24 @@ export function createPipelineWorker(options: PipelineWorkerOptions): PipelineWo
       } catch (error) {
         // 第 n 段失败：后面的段保持 pending，已完成的段不动（PRD MUST 1、AC-04-2）。
         return failRun(claimed, entry.key, error);
+      }
+    }
+
+    // 四段跑完、成品图落盘之后再判定五项自检与评审（PRD「五项自检」段）。
+    // 判定出错只记一条警告：这次执行本身是成功的，面板会把没有结论的项显示成「未判定」。
+    if (state.image) {
+      try {
+        await judge({
+          runId: claimed.runId,
+          attempt: claimed.attempt,
+          purpose: claimed.task.purpose as TaskPurpose,
+          image: state.image,
+        });
+      } catch (error) {
+        logger.warn("五项自检判定失败，这次执行仍按完成处理", {
+          runId: claimed.runId,
+          error,
+        });
       }
     }
 

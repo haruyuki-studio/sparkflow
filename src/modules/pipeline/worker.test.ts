@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { STAGE_KEY_LABELS, STAGE_KEYS, type StageKey } from "./constants";
 import type { StageHandler, StageHandlers, StageImage } from "./handlers";
-import { createPipelineWorker } from "./worker";
+import { createPipelineWorker, type JudgeHookInput } from "./worker";
 import type { ArtifactInput, ClaimedRun, PipelineStore, PipelineTaskSnapshot } from "./store";
 
 /**
@@ -151,6 +151,9 @@ const writeArtifact = async () => ({
   height: 8,
 });
 
+/** 五项自检由 validation 模块负责，四段编排的测试只关心「什么时候被叫到」。 */
+const noJudge = async () => {};
+
 describe("createPipelineWorker", () => {
   it("AC-04-1 四段按顺序推进，结束后执行完成、任务进待校验", async () => {
     const run = memoryRun();
@@ -159,6 +162,7 @@ describe("createPipelineWorker", () => {
       store: memory.store,
       handlers: happyHandlers(),
       writeArtifact,
+      judge: noJudge,
     });
 
     const result = await worker.runOnce();
@@ -202,6 +206,7 @@ describe("createPipelineWorker", () => {
         emit: async () => ({ log: "输出 8K 成品图", image: PNG }),
       }),
       writeArtifact,
+      judge: noJudge,
     });
 
     const result = await worker.runOnce();
@@ -232,6 +237,7 @@ describe("createPipelineWorker", () => {
         emit: async () => ({ log: "输出成品" }),
       }),
       writeArtifact,
+      judge: noJudge,
     });
 
     const result = await worker.runOnce();
@@ -253,6 +259,7 @@ describe("createPipelineWorker", () => {
         emit: async () => ({ log: "输出成品", image: PNG }),
       }),
       writeArtifact,
+      judge: noJudge,
     });
 
     await worker.runOnce();
@@ -272,6 +279,7 @@ describe("createPipelineWorker", () => {
       store: memory.store,
       handlers: happyHandlers(),
       writeArtifact,
+      judge: noJudge,
     });
 
     expect(await worker.runOnce()).toEqual({ ran: false });
@@ -291,10 +299,54 @@ describe("createPipelineWorker", () => {
       store: memory.store,
       handlers: happyHandlers(),
       writeArtifact,
+      judge: noJudge,
     });
 
     expect(await worker.recover()).toBe(1);
     expect(run.status).toBe("failed");
     expect(recovered[0]).toMatchObject({ code: "PIPELINE_INTERRUPTED" });
+  });
+
+  it("AC-05-1 成品图落盘后按用途判定一次，判定拿到本轮成品图", async () => {
+    const run = memoryRun();
+    const memory = createMemoryStore(run);
+    const judged: JudgeHookInput[] = [];
+    const worker = createPipelineWorker({
+      store: memory.store,
+      handlers: happyHandlers(),
+      writeArtifact,
+      judge: async (input) => {
+        judged.push(input);
+        memory.calls.push("judge");
+      },
+    });
+
+    const result = await worker.runOnce();
+
+    expect(result).toEqual({ ran: true, runId: "run-1", status: "done" });
+    expect(judged).toEqual([{ runId: "run-1", attempt: 1, purpose: "compose", image: PNG }]);
+    // 判定发生在成品图落盘之后、执行改判完成之前。
+    expect(memory.calls.slice(-3)).toEqual(["done:emit", "judge", "run:done"]);
+    expect(memory.artifacts).toHaveLength(1);
+  });
+
+  it("判定失败不改执行结果，成品图照旧交付", async () => {
+    const run = memoryRun();
+    const memory = createMemoryStore(run);
+    const worker = createPipelineWorker({
+      store: memory.store,
+      handlers: happyHandlers(),
+      writeArtifact,
+      judge: async () => {
+        throw new Error("视觉网关连不上");
+      },
+    });
+
+    const result = await worker.runOnce();
+
+    expect(result.status).toBe("done");
+    expect(run.status).toBe("done");
+    expect(memory.taskStatuses).toEqual(["running", "review"]);
+    expect(memory.artifacts).toHaveLength(1);
   });
 });
