@@ -1,19 +1,24 @@
 /**
  * 执行链路的入口。
  *
- * 本节点只给最小实现：开一次执行、按序建四段、列执行记录。
- * 四段具体做什么、自检五项、接缝判定、评审与重做归后续节点。
+ * 这里只做「开一次执行」「列执行记录」，真正的推进在 `worker.ts`：
+ * 请求线程入队后立刻返回，界面靠轮询 `listRuns` 读阶段进度。
  */
-import { AppError } from "@/lib/errors";
+import { failureRecord } from "@/lib/job-failure";
 import { getTask } from "@/modules/task/service";
-import { STAGE_KEY_LABELS, type StageKey } from "./constants";
+import { PIPELINE_ERROR_CODES } from "./constants";
+import { sortByStageOrder, stagePlanOf } from "./plan";
+import { summarizeProgress, type RunProgress } from "./progress";
 import {
   createRunRecord,
-  findRunRecord,
+  failActiveRunRecords,
+  findArtifactByRunRecord,
   listRunRecords,
+  listRunStageRecords,
   nextAttemptOf,
-  updateRunStatusRecord,
+  type ArtifactRecord,
   type RunRecord,
+  type RunStageRecord,
 } from "./repo";
 
 export interface RunView {
@@ -23,6 +28,34 @@ export interface RunView {
   status: string;
   startedAt: string | null;
   finishedAt: string | null;
+  error: unknown;
+}
+
+export interface RunStageView {
+  key: string;
+  name: string;
+  status: string;
+  log: string | null;
+  error: unknown;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface ArtifactView {
+  id: string;
+  runId: string;
+  mimeType: string;
+  bytes: number;
+  width: number;
+  height: number;
+  /** 鉴权读取地址，界面拿它当 `<img src>`。 */
+  url: string;
+}
+
+export interface RunDetail extends RunView {
+  stages: RunStageView[];
+  progress: RunProgress;
+  artifact: ArtifactView | null;
 }
 
 export function toRunView(record: RunRecord): RunView {
@@ -33,49 +66,82 @@ export function toRunView(record: RunRecord): RunView {
     status: record.status,
     startedAt: record.startedAt?.toISOString() ?? null,
     finishedAt: record.finishedAt?.toISOString() ?? null,
+    error: record.error,
   };
 }
 
-export async function listRuns(taskId: string): Promise<RunView[]> {
-  const records = await listRunRecords(taskId);
-  return records.map(toRunView);
+export function toRunStageView(record: RunStageRecord): RunStageView {
+  return {
+    key: record.key,
+    name: record.name,
+    status: record.status,
+    log: record.log,
+    error: record.error,
+    startedAt: record.startedAt?.toISOString() ?? null,
+    finishedAt: record.finishedAt?.toISOString() ?? null,
+  };
 }
 
-export async function getRun(id: string): Promise<RunView> {
-  const record = await findRunRecord(id);
-  if (!record) {
-    throw AppError.notFound("执行记录不存在", { code: "RUN_NOT_FOUND", id });
-  }
-  return toRunView(record);
+export function toArtifactView(record: ArtifactRecord): ArtifactView {
+  return {
+    id: record.id,
+    runId: record.runId,
+    mimeType: record.mimeType,
+    bytes: record.bytes,
+    width: record.width,
+    height: record.height,
+    url: `/api/files/artifacts/${record.id}`,
+  };
 }
+
+async function withDetail(record: RunRecord): Promise<RunDetail> {
+  const [stages, artifact] = await Promise.all([
+    listRunStageRecords(record.id),
+    findArtifactByRunRecord(record.id),
+  ]);
+  // 行序不可靠：run_stage 的行会被反复 UPDATE，查回来的顺序与建行时不同。
+  const stageViews = sortByStageOrder(stages.map(toRunStageView));
+  return {
+    ...toRunView(record),
+    stages: stageViews,
+    progress: summarizeProgress(stageViews),
+    artifact: artifact ? toArtifactView(artifact) : null,
+  };
+}
+
+/** 执行历史，倒序（最新的在最前）。 */
+export async function listRuns(taskId: string): Promise<RunDetail[]> {
+  const records = await listRunRecords(taskId);
+  return Promise.all(records.map(withDetail));
+}
+
 
 /**
- * 开一次执行：序号取该任务已有最大值 + 1，不复用失败的序号。
+ * 开一次执行。
  *
- * 四段在这里落成 pending 行，跑起来由后续节点按 `key` 顺序推进。
+ * 阶段顺序由用途决定（`docs/prd/04-pipeline.md` 的四段池），调用方不再传阶段：
+ * 同一任务两次执行不并发，上一次还在跑就先把它收掉（PRD SHOULD）。
  */
-export async function startRun(taskId: string, stages: readonly StageKey[]): Promise<RunView> {
-  await getTask(taskId);
+export async function startRun(taskId: string): Promise<RunDetail> {
+  const task = await getTask(taskId);
+  const plan = stagePlanOf(task.purpose);
+
+  await failActiveRunRecords(
+    taskId,
+    failureRecord(
+      PIPELINE_ERROR_CODES.superseded,
+      "这次执行已被重新发起替换，请以新一次执行为准",
+      new Date(),
+    ),
+    new Date(),
+  );
+
   const attempt = await nextAttemptOf(taskId);
-  return toRunView(await createRunRecord(taskId, attempt, stages));
-}
-
-export async function markRunRunning(id: string): Promise<RunView> {
-  return toRunView(
-    await updateRunStatusRecord(id, { status: "running", startedAt: new Date() }),
+  const record = await createRunRecord(
+    taskId,
+    attempt,
+    plan.map((entry) => entry.key),
   );
+  return withDetail(record);
 }
 
-export async function markRunFinished(
-  id: string,
-  status: "done" | "failed",
-): Promise<RunView> {
-  return toRunView(
-    await updateRunStatusRecord(id, { status, finishedAt: new Date() }),
-  );
-}
-
-/** 四段的名字用于界面展示，第 1 段 `read` 与第 4 段 `emit` 固定。 */
-export function stageLabelOf(key: StageKey): string {
-  return STAGE_KEY_LABELS[key];
-}

@@ -1,0 +1,78 @@
+/**
+ * mock 出图适配器：`GENERATION_ADAPTER=mock` 时启用（docs/acceptance.md 第 3 节）。
+ *
+ * 不调任何上游：用 sharp 按请求尺寸画一张纯色 PNG，颜色由提示词决定，
+ * 所以同一段每次渲出来的颜色一致，阶段之间又互相区分得开——
+ * 界面上看得到「这一段换了一张图」，e2e 也不需要预置图片文件。
+ *
+ * 失败按脚本标记触发（`mock:fail-image-all`）：标记只能出现在提示词里，
+ * 而提示词里唯一来自用户的部分是材质与场景风格，所以 e2e 把标记填进材质
+ * 就能驱动真实的失败路径，不需要测试接口。
+ */
+import sharp from "sharp";
+import { StageError } from "@/lib/job-failure";
+import { IMAGE_ERROR_CODES, type GenerateImageInput, type GeneratedImage, type ImageGenerator } from "./types";
+import { MOCK_SCRIPT_HINTS, hasMockHint, mockDelayMs } from "../mock-script";
+
+/** 尺寸解析不出来时用的边长：正方形，够下游缩略图与落盘用。 */
+const FALLBACK_EDGE = 1024;
+
+/** 尺寸上限：mock 只用于测试，不让人把一次执行拖成拼一张巨图。 */
+const MAX_EDGE = 4096;
+
+/** 把 `1024x1024` 解析成宽高；解析不出来回正方形兜底。 */
+export function parseMockSize(size: string | null): { width: number; height: number } {
+  const matched = size ? /^(\d+)x(\d+)$/.exec(size.trim()) : null;
+  if (!matched) {
+    return { width: FALLBACK_EDGE, height: FALLBACK_EDGE };
+  }
+  const width = clampEdge(Number.parseInt(matched[1] ?? "", 10));
+  const height = clampEdge(Number.parseInt(matched[2] ?? "", 10));
+  return { width, height };
+}
+
+function clampEdge(value: number): number {
+  if (!Number.isInteger(value) || value <= 0) {
+    return FALLBACK_EDGE;
+  }
+  return Math.min(value, MAX_EDGE);
+}
+
+/**
+ * 由提示词取一个稳定的颜色：同一个提示词永远同一色，换一段就换一色。
+ * 三个通道各自从提示词的不同位置取字节，避免只差一个字的提示词撞成同色。
+ */
+export function mockColorOf(prompt: string): { r: number; g: number; b: number } {
+  let hash = 0;
+  for (let index = 0; index < prompt.length; index += 1) {
+    hash = (hash * 31 + prompt.charCodeAt(index)) % 0xffffff;
+  }
+  return {
+    r: 64 + (hash & 0x7f),
+    g: 64 + ((hash >> 8) & 0x7f),
+    b: 64 + ((hash >> 16) & 0x7f),
+  };
+}
+
+export class MockImageGenerator implements ImageGenerator {
+  async generate(input: GenerateImageInput): Promise<GeneratedImage[]> {
+    if (hasMockHint(input.prompt, MOCK_SCRIPT_HINTS.failImage)) {
+      throw new StageError(IMAGE_ERROR_CODES.rejected, "上游拒绝了这次生成（mock 脚本触发）");
+    }
+
+    const delay = mockDelayMs(input.prompt);
+    if (delay > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+
+    const { width, height } = parseMockSize(input.size);
+    const { r, g, b } = mockColorOf(input.prompt);
+    const bytes = await sharp({
+      create: { width, height, channels: 3, background: { r, g, b } },
+    })
+      .png()
+      .toBuffer();
+
+    return [{ bytes, mimeType: "image/png", width, height }];
+  }
+}
