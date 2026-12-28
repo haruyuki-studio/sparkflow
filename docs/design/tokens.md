@@ -52,7 +52,7 @@ class 名由 `@theme inline` 的 `--color-<变量名>` 生成：`--color-panel` 
 
 ### 1.4 业务状态色（语义固定）
 
-`docs/prd/09-dashboard.md` SHOULD：待创作=蓝、生成中=强调色、待发布=橙、已发布=绿。
+状态到色板的映射见 `docs/design/workbench.md` §3.4；本节随工作台重建一并重写（MKACG-1066）。
 取值沿用第一版交付时定的色值：生成中当前是紫色（`#6d28d9`），与 PRD 的「强调色」措辞不一致；
 本次只做视觉重做、不改需求，这一处偏离留给功能检测判定。
 状态到色板的映射只有一处：`src/components/ui/status-tone.ts`。

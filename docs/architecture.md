@@ -1,109 +1,149 @@
-# 架构与工程约定
+# 架构
 
-> 解释「代码怎么组织、为什么这样分层」。改动跨模块结构先改这里；决策背景见 `docs/adr/`。
+> 现行架构：图片任务工作台。按 [ADR 0015](adr/0015-按原型重建-不保留兼容层.md) 重建，
+> 不保留旧链路的兼容层。数据模型以 `docs/prd/00-overview.md` 第 7 节为准，
+> 界面以 `docs/design/workbench.md` 为准。
 
 ## 1. 全景
 
-单个 Next.js 应用（App Router）同时承担页面与接口，PostgreSQL 存业务数据，本地磁盘存图片。
-没有独立后端服务、没有消息队列、没有对象存储 —— 单用户自托管场景下这些都是额外运维成本。
-
 ```mermaid
 flowchart LR
-  B[浏览器] -->|页面 / fetch| N["Next.js app<br/>（App Router）"]
-  N -->|Prisma| P[(PostgreSQL)]
-  N -->|读写| D["本地磁盘<br/>UPLOAD_DIR"]
-  N -->|MCP over HTTP| M[magpie 图片 MCP]
-  N -->|chat / messages| G[文本模型网关]
+  B[浏览器] --> N[Next.js App Router<br/>同仓同进程]
+  N --> P[(PostgreSQL)]
+  N --> D[本地磁盘 UPLOAD_DIR]
+  N --> I[magpie REST<br/>gateway: image]
+  N --> V[magpie MCP<br/>gateway: vision]
+  N --> C[magpie chat<br/>gateway: copy]
+  N --> W[进程内 worker<br/>执行四阶段]
+  W --> P
+  W --> D
+  W --> I
+  W --> V
 ```
 
-## 2. 分层
+一个 Node 进程同时承载页面、接口与执行 worker。没有独立的消息队列、没有独立的后台服务、
+没有对象存储：图片落本地磁盘，数据库只存路径。
 
-```
-src/app/            # 路由层：页面与 /api 路由，只做参数解析 + 调用 service + 组装响应
-src/modules/<域>/   # 业务层：schema(zod) / service / repo / prompt / 适配器 / 单测
-src/lib/            # 横切能力：env、错误、响应信封、路由包装器、日志、加密
-src/components/     # 通用 UI：Panel、EmptyState、Toast、ConfirmDialog、FeatureGate…
-prisma/             # schema 与迁移
-tests/e2e/          # 端到端验收
-```
+## 2. 模块表
 
-依赖方向单向：`app → modules → lib`，`modules → prisma`。
-`lib` 不允许 import `modules`；模块之间只能通过对方导出的 service 函数交互，不能直接读别的模块的表。
+| 模块 | 目录 | 职责 | 主要对象 |
+| --- | --- | --- | --- |
+| `asset` | `src/modules/asset/` | 素材总库：上传、类型、检索、鉴权读取 | `asset` |
+| `task` | `src/modules/task/` | 任务：创建、参数快照、状态派生、详情聚合、删除 | `task`、`task_asset` |
+| `pipeline` | `src/modules/pipeline/` | 执行链路：四阶段编排、阶段成败、成品落盘、执行历史 | `run`、`run_stage`、`artifact` |
+| `validation` | `src/modules/validation/` | 校验与评审：五项自检、接缝落差、评审意见、重做入口 | `check_result`、`seam_result`、`review` |
+| `copy` | `src/modules/copy/` | 配套文案：四块文案的生成、编辑、复制 | `copy_doc` |
+| `gateway` | `src/modules/gateway/` | 模型网关：按角色取用、测试连接、失败分类 | `gateway`、`agent_binding`、`setting` |
+
+依赖方向：`app → modules → lib`。模块之间只通过模块的 service 调用，不跨模块直接读对方表。
+
+`app/` 只做三件事：读参数、调 service、把结果交给视图。业务规则不写在页面与 route handler 里。
 
 ## 3. 数据层
 
-- ORM 统一用 Prisma（ADR 0001）。schema 放在 `prisma/schema/` 下**按领域拆分多个 `.prisma` 文件**
-  （Prisma 的多文件 schema），一个功能模块只改自己那个文件，减少并行开发时的冲突。
-- 迁移由 `prisma migrate` 生成，**迁移目录随代码提交**。
-- 生产升级：容器启动时执行 `prisma migrate deploy`，失败则容器不启动，不带旧结构接流量。
-- 结构版本由 `_prisma_migrations` 的已应用条数派生，健康检查返回它。
-- 破坏性变更（删列、改名）拆成两个版本：先加新列并双写，后续版本再删旧列。
+- Prisma，schema 放在 `prisma/schema/` 下按领域拆分多个 `.prisma` 文件（ADR 0001）。
+- **迁移只有一条 `init`**：`prisma/migrations/` 从零重建（ADR 0015）。新环境一次
+  `prisma migrate deploy` 得到完整结构；没有历史迁移链，也没有「拆两个版本发布」的破坏性变更流程。
+- 结构版本由 `/api/health` 返回，用于确认部署与迁移一致。
+- 时间字段一律 `timestamptz`；主键用 `cuid`；外键显式声明删除行为。
+
+对象关系（简化）：
+
+```text
+asset ──< task_asset >── task ──< run ──< run_stage
+                          │              ├──< artifact
+                          │              ├──< check_result
+                          │              ├──< seam_result
+                          │              └──< review
+                          └── copy_doc (1:1)
+
+gateway (role: image / vision / copy) ── agent_binding (role: image_creator / vision_reviewer / copy)
+setting (key/value)
+```
 
 ## 4. 关键横切点
 
 ### 响应信封
 
-`/api` 成功 `{ ok: true, data }`；失败 `{ ok: false, error: { code, message, details? } }`。
-`route()` 包装器把 `AppError` / `ZodError` / 未知异常翻译成状态码，**路由里不手写错误 JSON**。
+成功 `{ ok: true, data }`，失败 `{ ok: false, error: { code, message, details? } }`。
+`code` 是稳定的机器可读标识，`message` 是可读中文原因，`details` 只在需要指名字段时出现。
 
-错误码：`VALIDATION_FAILED`、`NOT_FOUND`、`CONFLICT`、`UNAUTHORIZED`、`FORBIDDEN`、
-`UPSTREAM_FAILED`、`INTERNAL`；业务子码放 `details`（如 `AGENT_NOT_READY`、`FEATURE_DISABLED`、
-`FEATURE_NOT_IMPLEMENTED`、`SERVER_RESTARTED`、`TIMEOUT`）。
+| code | 场景 |
+| --- | --- |
+| `VALIDATION_FAILED` | 入参不合法（含素材类型与用途不匹配） |
+| `NOT_FOUND` | 对象不存在 |
+| `CONFLICT` | 状态不允许该动作（如对 `done` 任务再点通过） |
+| `GATEWAY_NOT_CONFIGURED` | 该角色没有可用网关 |
+| `UPSTREAM_FAILED` | 上游失败（鉴权、拒绝、超时、格式） |
+| `FILE_TOO_LARGE` | 上传超过 20MB |
+| `UNSUPPORTED_TYPE` | 上传类型不是 JPG / PNG |
 
-### 功能开关（ADR 0003）
+### 网关按角色取用
 
-三层：代码里的注册表 → `feature_flag` 表 → 唯一判定入口。
-实际可用 = `registry.implemented && (row.enabled ?? registry.defaultEnabled)`。
-接口入口调用 `requireEnabled(key)`；界面入口用 `<FeatureGate feature="...">`。
-业务代码里不允许出现按 key 判断的 if。
+`gateway.role` 三值互不兜底：执行读 `image`，评审读 `vision`，文案读 `copy`。
+缺哪个角色就报 `GATEWAY_NOT_CONFIGURED` 并点名角色。密钥只落库不回显。
 
-### 配置与密钥
+### 设置
 
-- 只有「这台机器怎么跑」进环境变量（`src/lib/env.ts` 唯一入口）。
-- 业务配置（网关、模型、提示词、提取要求、平台选项）在数据库或模块常量文件里，不散落在组件里。
-- 网关 API Key 加密入库，密钥由 `AUTH_SECRET` 派生（HKDF），不复用会话签名密钥。
-- 日志统一走 `src/lib/logger.ts`，对 `key|token|secret|password|authorization|cookie` 字段与
-  `sk-…`、`Bearer …` 形态脱敏。
-
-### 会话与账号（ADR 0006）
-
-- `user` + `session` 两张表；密码用 Node 内置 `scrypt`，会话令牌只存 SHA-256，因此登出与改密码能真失效。
-- 会话校验集中在 `getCurrentUser()`；`proxy.ts` 只做「无 cookie 跳登录」的快速判断，不查库。
-- 页面放在 `src/app/(app)/` 路由组（受保护），`/login` 与 `/api/auth/*`、`/api/health` 在白名单。
-- 未登录：页面 302 到 `/login?next=...`，接口 401 JSON，二者不可混用。
-- 现在不做工作区维度；所有数据访问集中在模块 `repo.ts`，将来引入 `workspace_id` 时在一处加过滤。
+设置只有一份（`setting` 表 key/value），无多用户、无按任务覆盖。
+通用规则 7 个开关与功能开关 3 个的键与默认值以 `docs/prd/07-settings.md` 为准。
 
 ### 文件
 
-`UPLOAD_DIR` 下两类：`media-assets/<assetId>.<ext>`（原图，属于总资源库、不按资源夹分目录）、
-`library-assets/<runId>/`（提取出的素材）。
-文件名服务端生成，数据库只存 `storage_key`。读取统一经鉴权路由（`/api/files/...`），校验会话后返回字节；
-缩略图用 `?w=` 当场处理，不预生成文件。
+- 根目录由 `UPLOAD_DIR` 指定，子目录 `assets/`（素材原图）与 `artifacts/`（成品图）。
+- 数据库只存 `storage_key`，读取一律走 `/api/files/assets/[id]` 与 `/api/files/artifacts/[id]`，
+  不在 `public/` 下暴露。
+- 删除任务时一并删除它的成品图文件；素材文件在素材被删除时删除。
 
-### 后台作业（ADR 0002、ADR 0010）
+### 执行
 
-两条互不触发的作业链，共用同一个进程内 worker：
+- 进程内 worker 消费待执行的 `run`，按用途跑四阶段（`docs/prd/04-pipeline.md`）。
+- 阶段是状态源，任务状态由阶段派生：任一阶段失败 → `task.status = 'failed'`；
+  四阶段完成且自检未全通过 → `review`；全通过 → `review` 等用户确认，或按设置直接 `done`。
+- 重做 = 新建一条 `run`，旧 `run` 与其产物保留。
 
-- **提取运行**（`extraction_run`）：勾选的原图 × 类别，产出 `library_asset`；失败项不阻断其它项，
-  整体记 `partial`。`progress.total` = 原图数 × 类别数。
-- **文案版本**（`copy_version`）：选中的素材 → 一次文案，`version_no` 在资源夹内递增且不复用。
+### 界面源码检查
 
-worker 轮询两张表的 `queued` 行，一次执行一个作业；启动时把 `running` 记为失败。
-两个动作都可以重跑来得到新产物，没有「只重试失败阶段」的概念。
-扩展点：将来要多实例，把取作业换成 `FOR UPDATE SKIP LOCKED`，作业逻辑不变。
+`src/` 不得出现 Tailwind 默认色阶与默认字号阶梯；颜色与字号只来自 `globals.css` 的设计变量。
+由 `src/components/ui/design-tokens.test.ts` 自动检查，`pnpm test` 覆盖。
 
-## 5. 扩展点
+## 5. 决策索引
 
-| 要加的东西 | 改动位置 |
-| --- | --- |
-| 新的接口形状（协议） | `src/modules/gateway/adapters/` 加文件 + 注册 + 枚举加值 |
-| 新的功能开关 | `feature-flags/registry.ts` 加一项（必要时加一条迁移） |
-| 新的提取要求 / 文案风格 | 对应模块的 `styles.ts` |
-| 新的提取类别 | `src/modules/extraction/categories.ts` 加一项 |
-| 新的页面 | `src/app/<路由>/page.tsx`，只组合模块与通用组件 |
+| ADR | 决策 | 状态 |
+| --- | --- | --- |
+| [0001](adr/0001-用-prisma-作为-orm.md) | 用 Prisma 作为数据库访问层 | 有效 |
+| [0002](adr/0002-生成任务用单进程-worker.md) | 生成任务用单进程内 worker 执行 | 有效 |
+| [0003](adr/0003-功能开关作为架构机制.md) | 功能开关作为架构机制 | 有效（具体开关条目以 `docs/prd/07-settings.md` 为准） |
+| [0004](adr/0004-参考图用签名-url.md) | 参考图随请求上传为 base64 | 有效 |
+| [0005](adr/0005-重试与重新生成的语义.md) | 重试与重新生成是两个不同语义 | 有效（新模型里对应「重做 = 新建一次执行」） |
+| [0006](adr/0006-账号登录与工作区演进.md) | 账号登录现在做，工作区维度晚点加 | 有效 |
+| [0007](adr/0007-界面重做保留骨架.md) | 界面按 Apple HIG 重做，保留现有骨架 | 有效（视觉规范以 `docs/design/workbench.md` 为准） |
+| [0008](adr/0008-图生图一图对一图.md) | 图生图启用，一图对一图 | 有效 |
+| [0009](adr/0009-图片从重绘改为提取.md) | 图片从重绘改为提取 | 已由 0015 取代 |
+| [0010](adr/0010-提取与文案拆两段并引入素材库与版本.md) | 提取与文案拆两段 | 已由 0015 取代 |
+| ADR 0011 | 三类提取与判定（文件在 `docs/adr/`，文件名含旧术语） | 已由 0015 取代 |
+| [0012](adr/0012-总资源库与资源夹的相册模型.md) | 总资源库与资源夹的相册模型 | 已由 0015 取代 |
+| [0013](adr/0013-几何矫正与模型提取分开.md) | 几何矫正与模型提取分开 | 已由 0015 取代 |
+| ADR 0014 | 融合成平面图再派生（文件在 `docs/adr/`，文件名含旧术语） | 已由 0015 取代 |
+| [0015](adr/0015-按原型重建-不保留兼容层.md) | 按原型重建，不保留兼容层 | 有效（现行） |
 
-## 6. 明确不做
+ADR 0011 与 ADR 0014 的文件名保留旧术语，文件本身在 `docs/adr/` 下，内容只作历史记录。
 
-- 不引入 GraphQL / tRPC / 状态管理库。
-- 不在 Prisma 上再包一层通用 repository 基类。
-- 不做多语言、不做微服务、不做 Redis、不做对象存储、不做多实例。
+## 6. 扩展点
+
+| 扩展点 | 落法 | 不改什么 |
+| --- | --- | --- |
+| 新增素材类型 | 加 `asset.kind` 取值 + 素材库的 chip + 向导槽位 | 不改任务与执行链路的表结构 |
+| 新增用途 | 加 `task.purpose` 取值 + 四阶段子集 + 五项自检定义 | 不改 `run` / `run_stage` 结构 |
+| 新增网关协议 | 在 `gateway` 模块加适配器，实现同一接口 | 不改调用方 |
+| 新增主题 | 加一组强调变量到 `globals.css` | 不改语义色与状态色 |
+| 新增功能开关 | 加 `setting` 键 + 设置页面板项 + 本文件与 PRD 的表格 | 不改开关判定入口 |
+
+## 7. 明确不做
+
+- 不做多用户、团队协作、角色权限、多租户。
+- 不做对象存储与 CDN，图片只落本地磁盘。
+- 不做独立的消息队列与后台服务；执行在应用进程内。
+- 不做对外发布、平台授权、自动上架。
+- 不做通用图层编辑器与工作流编辑器。
+- 不做旧数据迁移与兼容层（ADR 0015）。
