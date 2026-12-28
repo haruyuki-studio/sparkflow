@@ -1,18 +1,15 @@
-import { okResponse, readJson, route } from "@/lib/http";
+/**
+ * 网关列表：三类角色各一个位置，没配过的那条 `gateway` 为 null。
+ *
+ * 页面靠这个 null 显示「未配置」，而不是靠 404 猜（docs/prd/07-settings.md「模型网关」）。
+ */
 import { requireUser } from "@/modules/auth/service";
-import { createGatewaySchema } from "@/modules/gateway/schema";
-import { createGateway, listGatewayViews } from "@/modules/gateway/service";
+import { listGatewaySlots } from "@/modules/gateway/service";
+import { okResponse, route } from "@/lib/http";
 
-// 网关列表与最近一次测试结果都是实时数据，不缓存。
 export const dynamic = "force-dynamic";
 
 export const GET = route(async () => {
   await requireUser();
-  return okResponse({ gateways: await listGatewayViews() });
-});
-
-export const POST = route(async (request) => {
-  await requireUser();
-  const input = createGatewaySchema.parse(await readJson(request));
-  return okResponse({ gateway: await createGateway(input) }, 201);
+  return okResponse({ slots: await listGatewaySlots() });
 });

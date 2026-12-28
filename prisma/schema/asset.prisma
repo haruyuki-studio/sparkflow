@@ -1,0 +1,22 @@
+// 素材：素材库里的一张原图（docs/prd/00-overview.md 第 7 节）。
+//
+// `kind` 分三型：`motif`（图案源图）/ `scene`（场景底图）/ `white`（白底底图）。
+// 三型不混用，决定这张图能进哪一类用途的素材槽位（`task_asset.role` 必须与它一致）。
+//
+// 取值登记在 `src/modules/asset/schema.ts`，列上是字符串：
+// 与网关的 `protocol` 一样，新增一种素材类型只改常量与判据，不重建表。
+model Asset {
+  id         String      @id @default(uuid())
+  name       String
+  kind       String
+  fileName   String      @map("file_name")
+  // 磁盘相对路径。记录与文件解耦：删记录时由调用方决定是否删文件。
+  storageKey String      @map("storage_key")
+  mimeType   String      @map("mime_type")
+  size       Int
+  createdAt  DateTime    @default(now()) @map("created_at")
+  taskAssets TaskAsset[]
+
+  @@index([kind, createdAt])
+  @@map("asset")
+}

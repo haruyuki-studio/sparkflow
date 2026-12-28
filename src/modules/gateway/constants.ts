@@ -1,5 +1,5 @@
 /**
- * 网关模块的常量登记表（docs/prd/02-model-gateway.md「接口形状与模型能力是两件事」）。
+ * 网关模块的常量登记表（docs/prd/00-overview.md 第 7 节 `gateway`、第 4 节「设置」）。
  * 选项集中在模块常量里，页面与路由都从这里取，不在组件里写死（AGENTS.md 硬性规则 1）。
  */
 
@@ -50,32 +50,62 @@ export function findProtocol(value: string): ProtocolDefinition | undefined {
   return GATEWAY_PROTOCOLS.find((entry) => entry.value === value);
 }
 
-export interface CapabilityDefinition {
+export interface GatewayRoleDefinition {
   readonly value: string;
   readonly label: string;
-  /** 谁可以选它，与 docs/prd/03-agent-config.md 的候选过滤规则对应。 */
-  readonly hint: string;
+  readonly description: string;
+  /** 这个角色固定使用的接口形状：角色决定用途，用途决定协议（第 4 节）。 */
+  readonly protocol: GatewayProtocol;
+  /** 这个角色的接口要不要指定模型名（docs/prd/07-settings.md「模型网关」必填列）。 */
+  readonly needsModel: boolean;
+  /** 密钥字段的叫法：视觉接口用 Token，其余用 API Key。 */
+  readonly keyLabel: string;
 }
 
 /**
- * 模型能力标签。「多模态」不作为标签使用：能读图不等于能出图，
- * 把只读图的模型选给图片 Agent 必然失败。
+ * 网关角色：一个角色一条网关记录（`gateway.role` 唯一）。
+ *
+ * 角色取代了旧模型的「模型清单 + 能力标签」：三类用途各自一条网关，
+ * 每条只挂一个模型，谁给谁用一目了然，不再维护一张能力对照表。
  */
-export const MODEL_CAPABILITIES = [
-  { value: "text", label: "文本", hint: "能生成文本，本版本暂无 Agent 使用" },
-  { value: "image", label: "出图", hint: "能输出图片，图片 Agent 候选" },
-  { value: "image_input", label: "读图", hint: "能吃图片输入，本版本仅作提示" },
-] as const satisfies readonly CapabilityDefinition[];
+export const GATEWAY_ROLES = [
+  {
+    value: "image",
+    label: "图片生成",
+    description: "出成品图：files 参数与参考图交给 magpie 图片接口。",
+    protocol: "magpie-mcp",
+    needsModel: true,
+    keyLabel: "API Key",
+  },
+  {
+    value: "vision",
+    label: "视觉理解",
+    description: "读图：把成品图或素材图交给 magpie 视觉接口，取回文字描述。",
+    protocol: "magpie-vision",
+    needsModel: false,
+    keyLabel: "Token",
+  },
+  {
+    value: "copy",
+    label: "文案",
+    description: "写文案：商品名、材质名与营销文案走对话接口。",
+    protocol: "openai-chat",
+    needsModel: true,
+    keyLabel: "API Key",
+  },
+] as const satisfies readonly GatewayRoleDefinition[];
 
-export type ModelCapability = (typeof MODEL_CAPABILITIES)[number]["value"];
+export type GatewayRole = (typeof GATEWAY_ROLES)[number]["value"];
 
-export const MODEL_CAPABILITY_VALUES = MODEL_CAPABILITIES.map((entry) => entry.value) as [
-  ModelCapability,
-  ...ModelCapability[],
+export const GATEWAY_ROLE_VALUES = GATEWAY_ROLES.map((entry) => entry.value) as [
+  GatewayRole,
+  ...GatewayRole[],
 ];
 
-export function findCapability(value: string): CapabilityDefinition | undefined {
-  return MODEL_CAPABILITIES.find((entry) => entry.value === value);
+export type GatewayRoleEntry = (typeof GATEWAY_ROLES)[number];
+
+export function findGatewayRole(value: string): GatewayRoleEntry | undefined {
+  return GATEWAY_ROLES.find((entry) => entry.value === value);
 }
 
 /**
@@ -86,10 +116,7 @@ export const CONNECTION_FAILURE_KINDS = ["network", "auth", "model", "config"] a
 
 export type ConnectionFailureKind = (typeof CONNECTION_FAILURE_KINDS)[number];
 
-/**
- * 连接测试的结论，落库在 `gateway.last_test_status`：成功记 `ok`，失败直接记类别，
- * 这样列表不需要再解析文案就知道上次是哪一类失败。
- */
+/** 连接测试的结论：成功记 `ok`，失败直接记类别，界面不必再解析文案。 */
 export const CONNECTION_TEST_OUTCOMES = ["ok", ...CONNECTION_FAILURE_KINDS] as const;
 
 export type ConnectionTestOutcome = (typeof CONNECTION_TEST_OUTCOMES)[number];

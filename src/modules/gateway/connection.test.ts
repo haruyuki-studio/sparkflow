@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickProbeModelId, runConnectionTest } from "./connection";
+import { runConnectionTest } from "./connection";
 
 const TARGET = {
   protocol: "openai-chat",
@@ -75,25 +75,5 @@ describe("连接测试的结论", () => {
     );
 
     expect(result).toMatchObject({ outcome: "config", ok: false });
-  });
-});
-
-describe("探测用的模型选择", () => {
-  const models = [
-    { modelId: "gpt-image-1", capability: "image" },
-    { modelId: "gpt-4o-mini", capability: "text" },
-  ];
-
-  it("文本协议取第一个 text 能力的模型", () => {
-    expect(pickProbeModelId("openai-chat", models)).toBe("gpt-4o-mini");
-    expect(pickProbeModelId("anthropic-messages", models)).toBe("gpt-4o-mini");
-  });
-
-  it("图片 MCP 不需要模型（省略 model 参数）", () => {
-    expect(pickProbeModelId("magpie-mcp", models)).toBeNull();
-  });
-
-  it("没有 text 能力模型时返回 null，由适配器报配置错误", () => {
-    expect(pickProbeModelId("openai-chat", [{ modelId: "x", capability: "image" }])).toBeNull();
   });
 });

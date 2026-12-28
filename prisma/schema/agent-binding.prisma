@@ -1,0 +1,18 @@
+// Agent 绑定：三个角色各一条（docs/prd/00-overview.md 第 7 节）。
+//
+// 旧 `agent_config` 的七个可编辑文案字段（名称、角色说明、系统提示词、输出要求……）收成两列：
+// `prompt` 是交给这个 Agent 的完整提示词，角色名与职责在 `src/modules/agent-binding/constants.ts` 里
+// 按角色固定，不再由用户逐项改。
+//
+// `gatewayId` 可空：先建绑定、后配网关是合法顺序；是否就绪由服务层判定，不靠列约束。
+// 网关被删除时解绑（`SetNull`），不静默改指别的网关。
+model AgentBinding {
+  id        String   @id @default(uuid())
+  role      String   @unique
+  gatewayId String?  @map("gateway_id")
+  prompt    String
+  updatedAt DateTime @updatedAt @map("updated_at")
+  gateway   Gateway? @relation(fields: [gatewayId], references: [id], onDelete: SetNull)
+
+  @@map("agent_binding")
+}

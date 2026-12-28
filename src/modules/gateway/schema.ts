@@ -1,68 +1,36 @@
-import { z } from "zod";
-import { GATEWAY_PROTOCOL_VALUES, MODEL_CAPABILITY_VALUES } from "./constants";
-
 /**
- * Base URL 归一化：去掉尾部 `/`，避免拼出 `//chat/completions`（docs/prd/02 SHOULD）。
- * 只接受 http / https，其余（例如把密钥写进 URL）直接拒绝。
+ * 网关写入参数的校验（docs/prd/00-overview.md 第 7 节 `gateway`）。
+ *
+ * 接口形状不由用户选：角色决定协议（第 4 节），所以只接受 baseUrl / 密钥 / 模型名。
  */
+import { z } from "zod";
+
+/** 去掉首尾空白与末尾斜杠，避免拼出 `//chat/completions` 这种路径。 */
 export function normalizeBaseUrl(value: string): string {
   return value.trim().replace(/\/+$/, "");
 }
 
-const baseUrlSchema = z
+const baseUrlField = z
   .string()
-  .trim()
-  .min(1, "Base URL 不能为空")
-  .max(500, "Base URL 过长")
-  .superRefine((value, ctx) => {
-    let url: URL;
-    try {
-      url = new URL(normalizeBaseUrl(value));
-    } catch {
-      ctx.addIssue({ code: "custom", message: "Base URL 必须是完整的 http(s) 地址" });
-      return;
-    }
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      ctx.addIssue({ code: "custom", message: "Base URL 只支持 http 或 https" });
-    }
-  })
-  .transform(normalizeBaseUrl);
+  .transform(normalizeBaseUrl)
+  .refine((value) => value.length > 0, "Base URL 不能为空")
+  .refine(
+    (value) => /^https?:\/\//i.test(value),
+    "Base URL 必须以 http:// 或 https:// 开头",
+  );
 
-const gatewayNameSchema = z.string().trim().min(1, "网关名称不能为空").max(60, "网关名称过长");
-
-export const gatewayProtocolSchema = z.enum(GATEWAY_PROTOCOL_VALUES, "不支持的接口形状");
-
-export const modelCapabilitySchema = z.enum(MODEL_CAPABILITY_VALUES, "不支持的模型能力");
-
-/** `POST /api/gateways`：新建时必须填密钥。 */
-export const createGatewaySchema = z.object({
-  name: gatewayNameSchema,
-  protocol: gatewayProtocolSchema,
-  baseUrl: baseUrlSchema,
-  apiKey: z.string().trim().min(1, "API Key 不能为空").max(500, "API Key 过长"),
+export const saveGatewaySchema = z.object({
+  name: z.string().trim().min(1, "网关名称不能为空").max(64, "网关名称过长"),
+  baseUrl: baseUrlField,
+  /** 编辑时留空表示保留原密钥；新建时必填（由服务层判定）。 */
+  apiKey: z.string().trim().min(1, "API Key 不能为空").optional(),
+  /** magpie MCP 这类协议不需要模型名，允许空。 */
+  modelId: z
+    .string()
+    .trim()
+    .transform((value) => (value.length === 0 ? null : value))
+    .nullable()
+    .optional(),
 });
 
-/**
- * `PATCH /api/gateways/[id]`：字段都可省略；`apiKey` 留空（或省略）= 保留原密钥（MUST 2）。
- */
-export const updateGatewaySchema = z.object({
-  name: gatewayNameSchema.optional(),
-  protocol: gatewayProtocolSchema.optional(),
-  baseUrl: baseUrlSchema.optional(),
-  apiKey: z.string().trim().max(500, "API Key 过长").optional(),
-});
-
-/** `POST /api/gateways/[id]/models`。 */
-export const createGatewayModelSchema = z.object({
-  modelId: z.string().trim().min(1, "模型 ID 不能为空").max(200, "模型 ID 过长"),
-  capability: modelCapabilitySchema,
-});
-
-/** `GET /api/gateways/models?capability=image`。 */
-export const candidateQuerySchema = z.object({
-  capability: modelCapabilitySchema,
-});
-
-export type CreateGatewayInput = z.infer<typeof createGatewaySchema>;
-export type UpdateGatewayInput = z.infer<typeof updateGatewaySchema>;
-export type CreateGatewayModelInput = z.infer<typeof createGatewayModelSchema>;
+export type SaveGatewayInput = z.infer<typeof saveGatewaySchema>;

@@ -1,255 +1,220 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { EmptyState } from "@/components/ui/EmptyState";
-import { ErrorState } from "@/components/ui/ErrorState";
+/**
+ * 模型网关区块（docs/prd/07-settings.md「模型网关」）。
+ *
+ * 三类角色各占一格：没配过的那格显示「未配置」并给配置入口，配过的那格显示地址、
+ * 密钥掩码、模型名与最近一次测试结论。一个角色只有一条网关，所以这里没有「新增」按钮。
+ */
+import { useState } from "react";
+
 import { Panel } from "@/components/ui/Panel";
 import { Pill } from "@/components/ui/Pill";
 import { buttonClass, noticeClass } from "@/components/ui/styles";
-import {
-  CONNECTION_FAILURE_LABELS,
-  findCapability,
-  findProtocol,
-} from "@/modules/gateway/constants";
-import type { ConnectionTestResult } from "@/modules/gateway/connection";
+import type { GatewaySlotView } from "@/modules/gateway/service";
 import type { GatewayView } from "@/modules/gateway/view";
+import { fetchJson } from "@/components/api";
 import { GatewayDialog } from "./GatewayDialog";
-import { fetchJson } from "./client";
 
-type LoadState = "ready" | "error";
-
-/** 失败类别文案只从模块常量取，界面不另存一份（AGENTS.md 硬性规则 1）。 */
-function lastTestText(gateway: GatewayView): string {
-  if (!gateway.lastTest) return "最近一次测试：未测试";
-  const { ok, outcome, failureLabel, message } = gateway.lastTest;
-  if (ok) return `最近一次测试：成功（${message}）`;
-
-  const label =
-    failureLabel ??
-    (outcome in CONNECTION_FAILURE_LABELS
-      ? CONNECTION_FAILURE_LABELS[outcome as keyof typeof CONNECTION_FAILURE_LABELS]
-      : null);
-  return `最近一次测试：${label ?? "失败"}（${message}）`;
+interface GatewaySectionProps {
+  initialSlots: GatewaySlotView[];
 }
 
-/**
- * 设置页「网关」区块：列表、编辑弹窗、模型清单增删、能力标签、测试连接、删除确认、密钥显示/隐藏（在弹窗里）。
- * 只经 `/api/gateways` 系列接口读写，不直接碰数据库。
- */
-export interface GatewaySectionProps {
-  /** 首屏数据由服务端页面读好再传进来，客户端只负责交互后的刷新。 */
-  initialGateways: GatewayView[];
-}
+export function GatewaySection({ initialSlots }: GatewaySectionProps) {
+  const [slots, setSlots] = useState(initialSlots);
+  const [editing, setEditing] = useState<GatewaySlotView | null>(null);
+  const [testingRole, setTestingRole] = useState<string | null>(null);
+  const [confirmingRole, setConfirmingRole] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ tone: "positive" | "warning" | "danger"; text: string } | null>(
+    null,
+  );
+  const [busy, setBusy] = useState(false);
 
-export function GatewaySection({ initialGateways }: GatewaySectionProps) {
-  const [gateways, setGateways] = useState<GatewayView[]>(initialGateways);
-  const [state, setState] = useState<LoadState>("ready");
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [editing, setEditing] = useState<GatewayView | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
-  const [testingId, setTestingId] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      const body = await fetchJson<{ gateways: GatewayView[] }>("/api/gateways");
-      setGateways(body.gateways);
-      setState("ready");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "加载网关失败");
-      setState("error");
-    }
-  }, []);
-
-  function applyGateway(updated: GatewayView) {
-    setGateways((current) =>
-      current.some((gateway) => gateway.id === updated.id)
-        ? current.map((gateway) => (gateway.id === updated.id ? updated : gateway))
-        : [...current, updated],
-    );
+  async function load() {
+    const data = await fetchJson<{ slots: GatewaySlotView[] }>("/api/gateways");
+    setSlots(data.slots);
   }
 
-  async function runTest(gateway: GatewayView) {
-    setTestingId(gateway.id);
-    setError(null);
+  async function runTest(role: string) {
+    setTestingRole(role);
     setNotice(null);
     try {
-      const body = await fetchJson<{ result: ConnectionTestResult }>(
-        `/api/gateways/${gateway.id}/test`,
+      const data = await fetchJson<{ result: { outcome: string; ok: boolean; message: string } }>(
+        `/api/gateways/${role}/test`,
         { method: "POST" },
       );
-      setNotice(`${gateway.name}：${body.result.message}`);
       await load();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "测试连接失败");
+      setNotice({
+        tone: data.result.ok ? "positive" : "danger",
+        text: data.result.ok ? "连接正常" : `测试未通过：${data.result.message}`,
+      });
+    } catch (error) {
+      setNotice({ tone: "danger", text: error instanceof Error ? error.message : "测试失败" });
     } finally {
-      setTestingId(null);
+      setTestingRole(null);
     }
   }
 
-  async function remove(gateway: GatewayView) {
-    setError(null);
+  async function remove(role: string) {
+    setBusy(true);
     setNotice(null);
     try {
-      await fetchJson<{ deleted: string }>(`/api/gateways/${gateway.id}`, { method: "DELETE" });
-      setConfirmingDelete(null);
-      setNotice(`已删除网关 ${gateway.name}`);
+      await fetchJson(`/api/gateways/${role}`, { method: "DELETE" });
       await load();
-    } catch (cause) {
-      setConfirmingDelete(null);
-      setError(cause instanceof Error ? cause.message : "删除网关失败");
+      setConfirmingRole(null);
+      setNotice({ tone: "positive", text: "网关已删除" });
+    } catch (error) {
+      setNotice({ tone: "danger", text: error instanceof Error ? error.message : "删除失败" });
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
-    <section aria-label="模型网关" className="space-y-4">
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-heading font-semibold text-ink">模型网关</h2>
-          <p className="max-w-2xl text-body text-ink-secondary">
-            你自己配置的模型服务入口：接口形状、Base URL、API Key 与模型清单。密钥加密保存，只显示掩码。
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setCreating(true)}
-          className={buttonClass({ variant: "primary" })}
-        >
-          新增网关
-        </button>
+    <section className="space-y-3">
+      <div className="space-y-1">
+        <h2 className="text-heading font-semibold text-ink">模型网关</h2>
+        <p className="text-footnote text-ink-tertiary">
+          三类角色各配一条：图片生成走 magpie REST、视觉理解走 magpie MCP、文案走 magpie chat。
+        </p>
       </div>
 
-      {error ? <ErrorState message={error} /> : null}
-      {notice ? (
-        <p role="status" className={noticeClass("positive")}>
-          {notice}
-        </p>
-      ) : null}
+      {notice ? <p className={noticeClass(notice.tone)}>{notice.text}</p> : null}
 
-      {state === "ready" && gateways.length === 0 ? (
-        <EmptyState message="还没有网关。先新增一个网关并填入模型清单，两个 Agent 才能从中选择模型。" />
-      ) : null}
+      <div className="grid gap-3 min-[960px]:grid-cols-3">
+        {slots.map((slot) => (
+          <Panel
+            key={slot.role}
+            testId={`gateway-slot-${slot.role}`}
+            title={slot.roleLabel}
+            description={slot.description}
+            actions={
+              slot.gateway ? (
+                <Pill tone={slot.gateway.lastTest?.ok ? "done" : "bad"}>
+                  {lastTestText(slot.gateway)}
+                </Pill>
+              ) : (
+                <Pill tone="draft">未配置</Pill>
+              )
+            }
+          >
+            {slot.gateway ? (
+              <div className="space-y-3">
+                <dl className="space-y-1 text-footnote">
+                  <Row label="名称" value={slot.gateway.name} />
+                  <Row label="协议" value={slot.gateway.protocolLabel} />
+                  <Row label="地址" value={slot.gateway.baseUrl} monospace />
+                  <Row label="密钥" value={slot.gateway.apiKeyMask} monospace />
+                  <Row label="模型" value={slot.gateway.modelId ?? "使用网关默认"} />
+                </dl>
 
-      <ul className="space-y-3">
-        {gateways.map((gateway) => (
-          <li key={gateway.id} data-testid="gateway-card" data-gateway-name={gateway.name}>
-            <Panel bodyClassName="space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-heading font-semibold text-ink">{gateway.name}</h3>
-                    <Pill tone="neutral">
-                      {findProtocol(gateway.protocol)?.label ?? gateway.protocol}
-                    </Pill>
-                  </div>
-                  <code className="block break-all text-footnote text-ink-tertiary">{gateway.baseUrl}</code>
-                </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setEditing(gateway)}
                     className={buttonClass({ variant: "secondary", size: "sm" })}
+                    onClick={() => runTest(slot.role)}
+                    disabled={testingRole === slot.role}
+                  >
+                    {testingRole === slot.role ? "测试中…" : "测试连接"}
+                  </button>
+                  <button
+                    type="button"
+                    className={buttonClass({ variant: "ghost", size: "sm" })}
+                    onClick={() => setEditing(slot)}
                   >
                     编辑
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void runTest(gateway)}
-                    disabled={testingId === gateway.id}
-                    className={buttonClass({ variant: "secondary", size: "sm" })}
-                  >
-                    {testingId === gateway.id ? "测试中…" : "测试连接"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmingDelete(gateway.id)}
-                    className={buttonClass({ variant: "danger", size: "sm" })}
-                  >
-                    删除
-                  </button>
-                </div>
-              </div>
-
-              <dl className="grid gap-1 text-body text-ink-secondary sm:grid-cols-2">
-                <div className="flex items-baseline gap-2">
-                  <dt className="text-ink-tertiary">API Key</dt>
-                  <dd data-testid="gateway-api-key-mask">
-                    {gateway.apiKeyMask}
-                    <span className="ml-2 text-caption text-ink-tertiary">
-                      {gateway.hasApiKey ? "已保存" : "未设置"}
-                    </span>
-                  </dd>
-                </div>
-                <div className="flex items-baseline gap-2">
-                  <dt className="text-ink-tertiary">模型数量</dt>
-                  <dd>{gateway.models.length}</dd>
-                </div>
-              </dl>
-
-              <div className="space-y-1">
-                <p className="text-footnote text-ink-tertiary">模型清单</p>
-                {gateway.models.length === 0 ? (
-                  <p className="text-footnote text-ink-tertiary">暂无模型</p>
-                ) : (
-                  <ul className="flex flex-wrap gap-2">
-                    {gateway.models.map((model) => (
-                      <li
-                        key={model.id}
-                        className="flex items-center gap-1 rounded-md border border-line px-2 py-1 text-footnote text-ink-secondary"
+                  {confirmingRole === slot.role ? (
+                    <span className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        className={buttonClass({ variant: "danger", size: "sm" })}
+                        onClick={() => remove(slot.role)}
+                        disabled={busy}
                       >
-                        <code>{model.modelId}</code>
-                        <span className="rounded-sm bg-soft px-1.5 py-0.5 text-caption text-ink-secondary">
-                          {findCapability(model.capability)?.label ?? model.capability}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              <p className="text-footnote text-ink-tertiary">{lastTestText(gateway)}</p>
-
-              {gateway.references.length > 0 ? (
-                <p className="text-footnote text-warning">
-                  被 {gateway.references.map((reference) => reference.name).join("、")} 引用，不能删除
-                </p>
-              ) : null}
-
-              {confirmingDelete === gateway.id ? (
-                <div className={noticeClass("danger", "flex flex-wrap items-center gap-2")}>
-                  <span className="text-body">确认删除网关 {gateway.name}？此操作不可恢复。</span>
-                  <button
-                    type="button"
-                    onClick={() => void remove(gateway)}
-                    className={buttonClass({ variant: "danger", size: "sm" })}
-                  >
-                    确认删除
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmingDelete(null)}
-                    className={buttonClass({ variant: "secondary", size: "sm" })}
-                  >
-                    取消
-                  </button>
+                        确认删除
+                      </button>
+                      <button
+                        type="button"
+                        className={buttonClass({ variant: "ghost", size: "sm" })}
+                        onClick={() => setConfirmingRole(null)}
+                      >
+                        取消
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className={buttonClass({ variant: "ghost", size: "sm" })}
+                      onClick={() => setConfirmingRole(slot.role)}
+                    >
+                      删除
+                    </button>
+                  )}
                 </div>
-              ) : null}
-            </Panel>
-          </li>
-        ))}
-      </ul>
 
-      {creating ? (
-        <GatewayDialog onClose={() => setCreating(false)} onChanged={applyGateway} />
-      ) : null}
+                {slot.gateway.references.length > 0 ? (
+                  <p className="text-caption text-warning">
+                    被以下 Agent 使用，删除前先解绑：
+                    {slot.gateway.references.map((item) => item.name).join("、")}
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-footnote text-ink-secondary">
+                  还没有配置。协议固定为 {slot.protocolLabel}。
+                </p>
+                <button
+                  type="button"
+                  className={buttonClass({ variant: "primary", size: "sm" })}
+                  onClick={() => setEditing(slot)}
+                >
+                  配置网关
+                </button>
+              </div>
+            )}
+          </Panel>
+        ))}
+      </div>
+
       {editing ? (
         <GatewayDialog
-          gateway={editing}
+          slot={editing}
           onClose={() => setEditing(null)}
-          onChanged={applyGateway}
+          onSaved={async () => {
+            setEditing(null);
+            await load();
+            setNotice({ tone: "positive", text: "网关已保存" });
+          }}
         />
       ) : null}
     </section>
+  );
+}
+
+function lastTestText(gateway: GatewayView): string {
+  const last = gateway.lastTest;
+  if (!last) return "未测试";
+  if (last.ok) return last.ms === null ? "已连接" : `已连接 · ${last.ms}ms`;
+  return last.reason ? `未连接：${last.reason}` : "未连接";
+}
+
+function Row({
+  label,
+  value,
+  monospace = false,
+}: {
+  label: string;
+  value: string;
+  monospace?: boolean;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <dt className="shrink-0 text-ink-tertiary">{label}</dt>
+      <dd className={monospace ? "break-all font-mono text-ink-secondary" : "text-ink-secondary"}>
+        {value}
+      </dd>
+    </div>
   );
 }

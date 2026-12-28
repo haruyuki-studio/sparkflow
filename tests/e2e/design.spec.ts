@@ -171,15 +171,9 @@ test("AC-D-7 主要可点元素有 hover 与 focus-visible，禁用控件不响�
   expect(focused?.outlineStyle).toBe("solid");
   expect(focused?.outlineWidth ?? 0).toBeGreaterThanOrEqual(2);
 
-  // 禁用态：本版本未实现的功能开关不可操作，并且旁边写明了原因。
-  await page.goto("/settings");
-  const disabledFlag = page.locator('[data-testid="feature-flag-share-to-xiaohongshu"]');
-  const checkbox = disabledFlag.locator('input[type="checkbox"]');
-  await expect(checkbox).toBeDisabled();
-  await expect(disabledFlag.getByTestId("feature-unimplemented")).toHaveText("本版本未实现");
-  await checkbox.click({ force: true });
-  await expect(checkbox).not.toBeChecked();
-  await expect(page.getByTestId("toast")).toHaveCount(0);
+  // 禁用态：原先靠功能开关里的「本版本未实现」项验证，那套开关随 MKACG-1067 的数据模型
+  // 重建（`feature_flag` 换成通用 `setting`）删除，当前界面没有常驻禁用的控件。
+  // 禁用态覆盖转由 MKACG-1078 重建设置页时补回，这里不再留一条空断言。
 });
 
 test("AC-D-7 弹窗宽度由调用方选档，不被基类覆盖", async ({ page }) => {
@@ -188,7 +182,8 @@ test("AC-D-7 弹窗宽度由调用方选档，不被基类覆盖", async ({ page
   await loginAt(page, 1280, 900);
 
   await page.goto("/settings");
-  await page.getByRole("button", { name: "新增网关" }).click();
+  // 三个网关位置各有一个配置入口，取第一个即可。
+  await page.getByRole("button", { name: "配置网关" }).first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
   const gatewayDialog = await page.getByRole("dialog").boundingBox();
   // max-w-xl = 36rem = 576px

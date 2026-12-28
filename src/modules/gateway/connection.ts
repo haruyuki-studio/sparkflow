@@ -4,7 +4,7 @@
  */
 import { findAdapter } from "./adapters";
 import { ConnectionTestError, type ProbeDeps } from "./adapters/types";
-import type { ConnectionTestOutcome, GatewayProtocol } from "./constants";
+import type { ConnectionTestOutcome } from "./constants";
 import { logger } from "@/lib/logger";
 
 export interface ConnectionTestTarget {
@@ -51,13 +51,4 @@ export async function runConnectionTest(
       message: "连接测试失败（未预期的错误，详见服务端日志）",
     };
   }
-}
-
-/** 文本协议需要模型；服务层用这个从模型清单里挑。 */
-export function pickProbeModelId(
-  protocol: GatewayProtocol,
-  models: readonly { modelId: string; capability: string }[],
-): string | null {
-  if (protocol === "magpie-mcp") return null;
-  return models.find((model) => model.capability === "text")?.modelId ?? null;
 }

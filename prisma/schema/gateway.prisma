@@ -1,37 +1,28 @@
-// 模型网关与模型条目（docs/prd/02-model-gateway.md）。
-// `protocol`（接口形状）与 `capability`（模型能力）是两件事，都用字符串存，
-// 允许的取值由 `src/modules/gateway/constants.ts` 登记：新增一种形状只加适配器，不改表结构。
+// 模型网关：三类角色各一条（docs/prd/00-overview.md 第 7 节、第 4 节「设置」）。
+//
+// 与旧模型的区别（ADR 0015）：一个网关只服务一个角色，只挂一个模型。
+// 旧的 `gateway_model` 子表与「能力」清单已删除 —— 角色已经说明这个网关干什么，
+// 再维护一份模型能力表只是同一件事的两种说法。
+//
+// `role` = image（图片生成，magpie REST）/ vision（视觉理解，magpie MCP）/ copy（文案，magpie chat），
+// `protocol` 是接口形状（openai-chat / anthropic-messages / magpie-mcp / magpie-vision），
+// 两个都登记在 `src/modules/gateway/constants.ts`。
 model Gateway {
-  id              String         @id @default(uuid())
-  name            String
-  protocol        String
-  baseUrl         String         @map("base_url")
-  // 由 AUTH_SECRET 派生的子密钥加密后的密文，明文不落库（MUST 1）。
-  encryptedApiKey String         @map("encrypted_api_key")
-  // 最近一次连接测试的结果：`ok` / `failed`，用于列表展示（SHOULD）。
-  lastTestStatus  String?        @map("last_test_status")
-  lastTestMessage String?        @map("last_test_message")
-  lastTestedAt    DateTime?      @map("last_tested_at")
-  createdAt       DateTime       @default(now()) @map("created_at")
-  updatedAt       DateTime       @updatedAt @map("updated_at")
-  models          GatewayModel[]
-  // Agent 配置对网关的引用（docs/prd/03-agent-config.md），被引用时网关不能删除。
-  agentConfigs    AgentConfig[]
+  id             String         @id @default(uuid())
+  role           String         @unique
+  name           String
+  protocol       String
+  baseUrl        String         @map("base_url")
+  // 由 AUTH_SECRET 派生的子密钥加密后的密文，明文不落库。
+  apiKeyCipher   String         @map("api_key_cipher")
+  // 发给上游的模型名。可空：magpie MCP 这类协议不需要指定模型。
+  modelId        String?        @map("model_id")
+  lastTestedAt   DateTime?      @map("last_tested_at")
+  lastTestOk     Boolean?       @map("last_test_ok")
+  // 连接测试耗时（毫秒），用于在设置页看「是不是变慢了」。
+  lastTestMs     Int?           @map("last_test_ms")
+  lastTestReason String?        @map("last_test_reason")
+  agentBindings  AgentBinding[]
 
   @@map("gateway")
-}
-
-model GatewayModel {
-  id         String   @id @default(uuid())
-  gatewayId  String   @map("gateway_id")
-  modelId    String   @map("model_id")
-  // `text` / `image` / `image_input`，见 docs/prd/02-model-gateway.md。
-  capability String
-  createdAt  DateTime @default(now()) @map("created_at")
-  gateway    Gateway  @relation(fields: [gatewayId], references: [id], onDelete: Cascade)
-
-  // 同一网关内 model_id 唯一（MUST 5）。
-  @@unique([gatewayId, modelId])
-  @@index([capability])
-  @@map("gateway_model")
 }

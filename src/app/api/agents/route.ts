@@ -1,17 +1,13 @@
-import { okResponse, route } from "@/lib/http";
+/**
+ * Agent 绑定列表：三个角色都在，没绑网关的 `ready` 为 false。
+ */
 import { requireUser } from "@/modules/auth/service";
-import { listAgentViews } from "@/modules/agent-config/service";
-import { listGatewayViews } from "@/modules/gateway/service";
+import { listAgentBindingViews } from "@/modules/agent-binding/service";
+import { okResponse, route } from "@/lib/http";
 
-// Agent 配置是实时设置，不做缓存。
 export const dynamic = "force-dynamic";
 
-/**
- * `GET /api/agents`：两份配置 + 绑定信息 + 是否就绪（docs/prd/03-agent-config.md 接口表）。
- * 网关数据由网关模块的 service 提供，路由只做组合。
- */
 export const GET = route(async () => {
   await requireUser();
-  const gateways = await listGatewayViews();
-  return okResponse({ agents: await listAgentViews(gateways) });
+  return okResponse({ agents: await listAgentBindingViews() });
 });
