@@ -85,6 +85,27 @@ export async function createTaskWithAssetsRecord(
   });
 }
 
+/**
+ * 改草稿任务的参数与素材槽位，两件事同一个事务：槽位整组替换。
+ *
+ * 槽位以（任务 × 槽位）为主键，换图就是删掉旧行再写新行 —— 一次 deleteMany + createMany
+ * 比为每一格判断 insert 还是 update 更直白，草稿任务的槽位最多两格。
+ */
+export async function updateTaskWithAssetsRecord(
+  id: string,
+  draft: TaskDraft,
+  refs: readonly TaskAssetRef[],
+): Promise<TaskRecord> {
+  return getDb().$transaction(async (tx) => {
+    const task = await tx.task.update({ where: { id }, data: draft, select: TASK_SELECT });
+    await tx.taskAsset.deleteMany({ where: { taskId: id } });
+    await tx.taskAsset.createMany({
+      data: refs.map((ref) => ({ taskId: id, role: ref.role, assetId: ref.assetId })),
+    });
+    return task;
+  });
+}
+
 export async function updateTaskStatusRecord(id: string, status: string): Promise<TaskRecord> {
   return getDb().task.update({ where: { id }, data: { status }, select: TASK_SELECT });
 }

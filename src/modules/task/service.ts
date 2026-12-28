@@ -2,11 +2,12 @@
  * 任务的业务操作。
  *
  * 建任务时把用途、素材槽位与五项参数一次固化（docs/prd/03-tasks.md MUST 4），
- * 之后没有改参数的入口。素材槽位在这里校验：槽位要配齐，且每格素材的类型必须与槽位一致。
+ * 之后只有草稿任务能通过「继续配置」再改（`reconfigureDraftTask`）。
+ * 素材槽位在这里校验：槽位要配齐，且每格素材的类型必须与槽位一致。
  */
 import { AppError } from "@/lib/errors";
 import { getAsset, listAssets } from "@/modules/asset/service";
-import { buildTaskDraft } from "./draft";
+import { buildTaskDraft, type TaskAssetFacts } from "./draft";
 import {
   createTaskWithAssetsRecord,
   deleteTaskRecord,
@@ -15,17 +16,20 @@ import {
   listTaskAssetRecordsForTasks,
   listTaskRecords,
   updateTaskStatusRecord,
+  updateTaskWithAssetsRecord,
   type TaskAssetRecord,
   type TaskRecord,
 } from "./repo";
 import {
   TASK_PURPOSE_LABELS,
+  TASK_SCENE_STYLE_PURPOSES,
   TASK_STATUS_LABELS,
   type CreateTaskInput,
   type ListTasksQuery,
   type TaskAssetRole,
   type TaskPurpose,
   type TaskStatus,
+  type UpdateTaskParamsInput,
 } from "./schema";
 import { assertSlotRefs, purposeRequirementMessage } from "./slots";
 
@@ -122,23 +126,28 @@ export async function getTask(id: string): Promise<TaskView> {
 }
 
 /**
- * 建任务草稿。
- *
- * 先校验槽位配不配齐（AC-03-3 的提示语点名用途与所需素材），再逐张核对素材类型，
- * 最后把标题与参数固化进任务行 —— 三步都过了才落库。
+ * 核对一组槽位：先看配不配齐（AC-03-3 的提示语点名用途与所需素材），再逐张核对素材类型。
+ * 建任务与「继续配置」共用这一遍 —— 换素材时两个入口的规则必须一样。
  */
-export async function createTask(input: CreateTaskInput): Promise<TaskView> {
-  assertSlotRefs(input.purpose, input.assetIds);
+interface ResolvedAsset extends TaskAssetFacts {
+  imageUrl: string | null;
+}
 
-  const facts = await Promise.all(
-    input.assetIds.map(async (ref) => {
+async function resolveAssetFacts(
+  purpose: TaskPurpose,
+  assetIds: readonly { role: TaskAssetRole; assetId: string }[],
+): Promise<ResolvedAsset[]> {
+  assertSlotRefs(purpose, assetIds);
+
+  return Promise.all(
+    assetIds.map(async (ref) => {
       const asset = await getAsset(ref.assetId);
       if (asset.kind !== ref.role) {
         throw AppError.validationFailed(
-          `${purposeRequirementMessage(input.purpose)}，${asset.name} 是${asset.kindLabel}`,
+          `${purposeRequirementMessage(purpose)}，${asset.name} 是${asset.kindLabel}`,
           {
             code: "TASK_ASSET_KIND_MISMATCH",
-            purpose: input.purpose,
+            purpose,
             role: ref.role,
             assetId: ref.assetId,
             kind: asset.kind,
@@ -154,12 +163,53 @@ export async function createTask(input: CreateTaskInput): Promise<TaskView> {
       };
     }),
   );
+}
 
+function assetViewsOf(facts: readonly ResolvedAsset[]): TaskAssetView[] {
+  return facts.map(({ role, assetId, name, imageUrl }) => ({ role, assetId, name, imageUrl }));
+}
+
+/** 建任务草稿：槽位与素材类型都过了，才把标题与参数固化进任务行。 */
+export async function createTask(input: CreateTaskInput): Promise<TaskView> {
+  const facts = await resolveAssetFacts(input.purpose, input.assetIds);
   const record = await createTaskWithAssetsRecord(buildTaskDraft(input, facts), input.assetIds);
-  return toTaskView(
-    record,
-    facts.map(({ role, assetId, name, imageUrl }) => ({ role, assetId, name, imageUrl })),
+  return toTaskView(record, assetViewsOf(facts));
+}
+
+/**
+ * 「继续配置」：草稿任务的参数与槽位还能改（docs/prd/03-tasks.md 接口表 PATCH）。
+ *
+ * 只认 draft：任务一开始执行，参数就固化了（MUST 4、MUST NOT 1）。用途在建立时定下、
+ * 这里不改；标题按用途与新槽位重新派生，免得标题与槽位说的不是一回事。
+ */
+export async function reconfigureDraftTask(
+  id: string,
+  input: UpdateTaskParamsInput,
+): Promise<TaskView> {
+  const task = await getTask(id);
+  const purpose = task.purpose as TaskPurpose;
+
+  if (task.status !== "draft") {
+    throw new AppError("CONFLICT", "任务已经开始执行，参数不能再改", {
+      details: { code: "TASK_NOT_DRAFT", taskStatus: task.status },
+    });
+  }
+
+  if (input.sceneStyle && !TASK_SCENE_STYLE_PURPOSES.includes(purpose)) {
+    throw AppError.validationFailed("这个用途没有场景风格参数", {
+      code: "TASK_SCENE_STYLE_NOT_APPLICABLE",
+      purpose,
+    });
+  }
+
+  const assetIds = input.assetIds ?? task.assets.map(({ role, assetId }) => ({ role, assetId }));
+  const facts = await resolveAssetFacts(purpose, assetIds);
+  const record = await updateTaskWithAssetsRecord(
+    id,
+    buildTaskDraft({ ...input, purpose, assetIds }, facts),
+    assetIds,
   );
+  return toTaskView(record, assetViewsOf(facts));
 }
 
 /**

@@ -1,0 +1,129 @@
+import { notFound } from "next/navigation";
+
+import { CopyBlocks } from "@/components/copy/CopyBlocks";
+import { Panel } from "@/components/ui/Panel";
+import { Pill, type PillTone } from "@/components/ui/Pill";
+import { KIND_TAG_CLASS } from "@/components/ui/styles";
+import { TaskDetailActions } from "@/components/ui/task-detail-actions";
+import { TaskDetailArtifact } from "@/components/ui/task-detail-artifact";
+import { TaskDetailChecks } from "@/components/ui/task-detail-checks";
+import { TaskDetailCopyAction } from "@/components/ui/task-detail-copy-action";
+import { TaskDetailSources } from "@/components/ui/task-detail-sources";
+import { isAppError } from "@/lib/errors";
+import { formatDateTime } from "@/lib/format";
+import { logger } from "@/lib/logger";
+import { copyAllText, copyBlocks } from "@/modules/copy/text";
+import { getCopyDoc } from "@/modules/copy/service";
+import { listRuns } from "@/modules/pipeline/service";
+import { readSettingValues } from "@/modules/setting/service";
+import { TASK_STATUS_LABELS } from "@/modules/task/schema";
+import { getTask, type TaskView } from "@/modules/task/service";
+import { TASK_PURPOSE_LABELS } from "@/modules/task/purposes";
+import { getValidation } from "@/modules/validation/service";
+
+/**
+ * 任务详情（`docs/prd/03-tasks.md`「任务详情」、`docs/design/workbench.md` §7.4）。
+ *
+ * 页面只取数并把三块面板摆好：左栏成品图与校验评审、右栏素材与参数与配套文案、底部动作条。
+ * 动作、轮询、弹窗都在客户端组件里，服务端不保存任何中间态。
+ *
+ * 状态一律由服务端改（PRD MUST 5）：这里没有「模拟完成」那种界面直接写状态的入口。
+ */
+export const dynamic = "force-dynamic";
+
+const PILL_TONES: Record<string, PillTone> = {
+  draft: "draft",
+  running: "running",
+  review: "review",
+  done: "done",
+  failed: "bad",
+};
+
+export default async function TaskDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+
+  let task: TaskView;
+  try {
+    task = await getTask(id);
+  } catch (error) {
+    // 只有「任务不存在」翻成 404；数据库不可达这类故障要照常抛出并留日志。
+    if (isAppError(error) && error.details?.code === "TASK_NOT_FOUND") notFound();
+    logger.error("读取任务失败", { taskId: id, error });
+    throw error;
+  }
+
+  const [validation, runs, copyDoc, settings] = await Promise.all([
+    getValidation(id),
+    listRuns(id),
+    getCopyDoc(id),
+    readSettingValues(),
+  ]);
+
+  const blocks = copyDoc ? copyBlocks(copyDoc) : [];
+  const latestRun = runs[0] ?? null;
+  /** 设置里「完成后自动生成文案」关掉时，右栏要有手动生成入口（PRD AC-06-6）。 */
+  const autoCopy = settings.autoCopy !== false;
+  const hasCopy = copyDoc !== null && blocks.length > 0;
+  /** 手动入口只在任务完成之后给：后端 enqueueCopyDoc 同样要求任务已是 done。 */
+  const canGenerateManually = !autoCopy && task.status === "done";
+  const copyPlaceholder = autoCopy
+    ? "还没有配套文案，通过之后按开关自动生成。"
+    : "还没有配套文案，任务通过之后才能生成。";
+  return (
+    <div className="space-y-4">
+      <header className="space-y-1.5">
+        <p className="text-caption font-semibold tracking-wide text-ink-tertiary" data-testid="page-eyebrow">
+          任务详情
+        </p>
+        <h1 className="text-title font-semibold text-ink" data-testid="task-title">
+          {task.title}
+        </h1>
+        <p className="flex flex-wrap items-center gap-2">
+          <Pill tone={PILL_TONES[task.status] ?? "neutral"}>
+            {TASK_STATUS_LABELS[task.status as keyof typeof TASK_STATUS_LABELS] ?? task.statusLabel}
+          </Pill>
+          <span className={KIND_TAG_CLASS}>
+            {TASK_PURPOSE_LABELS[task.purpose as keyof typeof TASK_PURPOSE_LABELS] ?? task.purposeLabel}
+          </span>
+          <span className="text-footnote text-ink-tertiary">{formatDateTime(task.updatedAt)}</span>
+        </p>
+      </header>
+
+      <div className="grid gap-4 min-[1040px]:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-4">
+          <TaskDetailArtifact
+            // 换了执行就重挂载：轮询与进度都按新一轮重来，不沿用上一轮已落定的记录。
+            key={latestRun?.id ?? "no-run"}
+            taskId={task.id}
+            purpose={task.purpose}
+            ratio={task.ratio}
+            initialRun={latestRun}
+            seam={validation.seam}
+          />
+          <TaskDetailChecks validation={validation} />
+        </div>
+
+        <div className="space-y-4">
+          <TaskDetailSources task={task} />
+
+          <Panel title="配套文案" testId="copy-panel">
+            {hasCopy ? (
+              <CopyBlocks blocks={blocks} allText={copyAllText(copyDoc!)} />
+            ) : canGenerateManually ? (
+              <div className="space-y-2">
+                <p className="text-body text-ink-secondary">
+                  还没有配套文案，设置里关掉了自动生成，可以现在手动生成一次。
+                </p>
+                <TaskDetailCopyAction taskId={task.id} />
+              </div>
+            ) : (
+              <p className="text-body text-ink-secondary">{copyPlaceholder}</p>
+            )}
+          </Panel>
+        </div>
+      </div>
+
+      <TaskDetailActions task={task} allPassed={validation.allPassed} />
+    </div>
+  );
+}

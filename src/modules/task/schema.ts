@@ -120,6 +120,23 @@ export const createTaskSchema = z
 
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 
+
+/**
+ * 「继续配置」（PATCH /api/tasks/[id]）的请求体：草稿任务的素材槽位与五项参数。
+ *
+ * 用途不在这里：它决定需要哪几格素材，改用途等于换一件事做（PRD MUST 4）。
+ * `assetIds` 可以不传，表示只改参数、不动素材。
+ */
+export const updateTaskParamsSchema = z.object({
+  assetIds: z.array(taskAssetRefSchema).min(1, "至少选一张素材").optional(),
+  ratio: z.enum(TASK_RATIOS, "比例只能是 4:3、3:4 或 1:1"),
+  material: z.enum(TASK_MATERIALS, "材质质感只能是 TPU、复合布、仿布或棉麻"),
+  outputSize: z.enum(TASK_OUTPUT_SIZES, "输出尺寸只能是 8K、4K 或 2K"),
+  sceneStyle: z.enum(TASK_SCENE_STYLES, "场景风格不在可选范围内").optional(),
+  unifyLight: z.boolean().default(TASK_PARAM_DEFAULTS.unifyLight),
+});
+
+export type UpdateTaskParamsInput = z.infer<typeof updateTaskParamsSchema>;
 /** GET /api/tasks 的查询参数：搜索词与状态可叠加（docs/prd/03-tasks.md AC-03-8）。 */
 export const listTasksQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
