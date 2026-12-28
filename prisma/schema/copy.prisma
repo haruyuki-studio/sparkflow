@@ -13,3 +13,22 @@ model CopyDoc {
 
   @@map("copy_doc")
 }
+
+// 一次待生成的文案任务：请求线程只入队（AGENTS.md 硬性规则 7），生成在进程内 worker 里跑。
+//
+// 一个任务最多一条：同一任务重复点「生成文案」不会排队第二份（文案本来就只留一份）。
+// 生成成功后这条记录删掉 —— 文案本身在 `copy_doc` 里，界面不需要再看到一次「已完成」；
+// 失败或中断才留下，界面据此写清原因（docs/prd/06 MUST 6）。
+model CopyJob {
+  taskId      String    @id @map("task_id")
+  // pending / running / failed，登记在 src/modules/copy/constants.ts。
+  status      String    @default("pending")
+  // { code, message, at }：失败时的可读原因。
+  error       Json?
+  requestedAt DateTime  @default(now()) @map("requested_at")
+  finishedAt  DateTime? @map("finished_at")
+  task        Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([status, requestedAt])
+  @@map("copy_job")
+}

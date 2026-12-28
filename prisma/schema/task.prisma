@@ -21,6 +21,7 @@ model Task {
   assets     TaskAsset[]
   runs       Run[]
   copyDoc    CopyDoc?
+  copyJob    CopyJob?
 
   @@index([status, createdAt])
   @@index([purpose])
