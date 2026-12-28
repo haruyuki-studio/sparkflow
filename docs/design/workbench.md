@@ -432,20 +432,23 @@
 - 颜色不是唯一信号：状态带文字、校验项带图标、进行中有文字进度。
 - `prefers-reduced-motion` 下关闭动画；`color-scheme: light`。
 
-## 10. 落地清单（与现行实现的差异）
+## 10. 落地状态
 
-| 项 | 现行（`tokens.md` / `components.md`） | 本规范 | 影响 |
+本规范已按 MKACG-1066 落到 `src/app/globals.css`、`docs/design/tokens.md` 与
+`docs/design/components.md`；下表记录每项的落点与状态。判据仍以本规范为准。
+
+| 项 | 本规范 | 落地状态 | 落点 |
 | --- | --- | --- | --- |
-| 色彩 | 冷灰 `--bg #f6f7f9`、`--ink #16181d`、`--accent #ef4d63` | 纸白 `--bg #f3f3f1`、`--ink #17181a`、`--accent #d63a2c` / `--accent-strong #b3261e` | 改写 `globals.css` 与 `tokens.md` 全部色值 |
-| 新增变量 | — | `--accent-deep`、`--accent-soft`；`--control-border` 值改 `#8b8b84`；`--overlay` 改 `rgb(15 16 18 / 50%)` | `@theme inline` 增映射 |
-| 语义色 | 冷调 `--positive #15803d`、`--warning #92400e`、`--danger #b91c1c` | 暖调 `--positive #1a6b3c`、`--warning #8a5300`、`--danger #b3261e` | 对比度表重算 |
-| 状态色 | 4 个：待创作 / 生成中 / 待发布 / 已发布 | 4 个：草稿 / 进行中 / 待校验 / 已完成（+ 失败 `bad`） | 状态映射与 `status-tone` 需改 |
-| 主题 | 单一浅色主题，无主题切换（AC-14-11.2） | 三套主题（朱砂 / 松墨 / 靛青），设置 → 外观切换 | **与 AC-14-11.2 冲突，落地前需 PL 更新判据** |
-| 字号 | 11 / 12 / 13 / 15 / 17 / 22 / 28，正文 13 | 正文 14；页面标题 25 / 22；顶栏 19 / 17；新增统计数字 19；见 §4 | 字号阶梯重写 |
-| 导航 | 侧栏 2 项（资源库 / 资源夹）；移动底部 2 标签 | 侧栏 5 项（工作台 / 素材库 / 任务 / 文案 / 设置）；移动底部 5 标签 | AppNav / MobileTabBar 重构 |
-| 主按钮 | primary = `bg-ink` 深色实心 | primary = `accent-strong` 实心白字 | `styles.ts` BUTTON 变体改写 |
-| 新组件 | — | chip、步骤条、校验项、评审面板、开关、用途卡、素材槽位、主题选项、搜索框 | 补进 `components.md` 与组件目录 |
-| 护栏测试 | `design-tokens.test.ts` 的 `TEXT_PAIRS` / `CONTROL_PAIRS` 与 `tokens.md` §7 比值 | 按 §5.5 重算 | 与 `globals.css` 同步改 |
+| 色彩 | 纸白 `--bg #f3f3f1`、`--ink #17181a`、`--accent #d63a2c` / `--accent-strong #b3261e` | 已落地 | `globals.css` 的 `:root` 全量重写，`tokens.md` 第 1 节 |
+| 新增变量 | `--accent-deep`、`--accent-soft`；`--control-border` 值改 `#8b8b84`；`--overlay` 改 `rgb(15 16 18 / 50%)` | 已落地 | `globals.css`，`@theme inline` 已补映射 |
+| 语义色 | 暖调 `--positive #1a6b3c`、`--warning #8a5300`、`--danger #b3261e` | 已落地，对比度表重算 | `tokens.md` 第 7 节 |
+| 状态色 | 四档：草稿 / 进行中 / 待校验 / 已完成（+ 失败 `bad`） | 已落地 | `Pill.tsx` 的 `PillTone`，映射只此一处 |
+| 主题 | 三套主题（朱砂 / 松墨 / 靛青） | 变量层已落地；切换控件与刷新后保持归 MKACG-1078 | `globals.css` 的两段 `:root[data-theme="…"]` |
+| 字号 | 正文 14；页面标题 25 / 22；顶栏 19 / 17；新增统计数字 19；见 §4 | 已落地 | `globals.css` 的 15 档 `--text-*`，`tokens.md` 第 2 节 |
+| 导航 | 侧栏 5 项（工作台 / 素材库 / 任务 / 文案 / 设置）；移动底部 5 标签 | 归后续页面节点 | `components.md` 第 8 节 |
+| 主按钮 | primary = `accent-strong` 实心白字 | 已落地 | `styles.ts` 的 `buttonClass` |
+| 新组件 | chip、步骤条、校验项、评审面板、开关、用途卡、素材槽位、主题选项、搜索框 | 归后续页面节点 | `components.md` 的组件表 |
+| 护栏测试 | 按 §5.5 重算比值 | 已落地 | `src/components/ui/design-tokens.test.ts` |
 
 ## 11. 变更记录
 

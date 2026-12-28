@@ -214,7 +214,7 @@ export function GatewayDialog({ gateway, onClose, onChanged }: GatewayDialogProp
                       aria-label={`移除模型 ${model.modelId}`}
                       onClick={() => void removeModel(model.modelId)}
                       disabled={modelBusy}
-                      className="text-footnote text-danger transition-colors hover:text-danger-strong hover:underline disabled:text-ink-tertiary disabled:no-underline"
+                      className="text-footnote text-danger transition-colors hover:underline disabled:text-ink-tertiary disabled:no-underline"
                     >
                       移除
                     </button>

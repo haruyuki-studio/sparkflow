@@ -95,14 +95,14 @@ test("AC-D-5 键盘 Tab 遍历五入口页面：焦点环可见，焦点不丢�
       // 焦点落在 body 上就是「焦点丢失」：键盘用户不知道自己在哪里。
       expect(snapshot?.tag, `${href} 第 ${checked + 1} 个焦点不应落在 body 上`).not.toBe("body");
       expect(snapshot?.visible, `${href} 第 ${checked + 1} 个焦点元素应该可见`).toBe(true);
-      // 2px 实线焦点环，颜色来自 --focus（#1a6dff）。
+      // 2px 实线焦点环，颜色来自 --focus（#1a5fff）。
       expect(snapshot?.outlineStyle, `${href} 第 ${checked + 1} 个焦点环样式`).toBe("solid");
       expect(
         snapshot?.outlineWidth ?? 0,
         `${href} 第 ${checked + 1} 个焦点环宽度`,
       ).toBeGreaterThanOrEqual(2);
       expect(snapshot?.outlineColor, `${href} 第 ${checked + 1} 个焦点环颜色`).toBe(
-        "rgb(26, 109, 255)",
+        "rgb(26, 95, 255)",
       );
       checked += 1;
     }

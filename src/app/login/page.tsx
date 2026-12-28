@@ -28,7 +28,7 @@ export default async function LoginPage({
     <main className="flex min-h-screen items-center justify-center bg-bg px-6 py-10">
       <form
         action={firstRun ? registerAction : loginAction}
-        className="w-full max-w-sm space-y-5 rounded-lg border border-line bg-panel p-6 shadow-panel"
+        className="w-full max-w-sm space-y-5 rounded-lg border border-line bg-panel p-6 shadow-card"
       >
         <div className="space-y-1">
           <h1 className="text-display font-semibold text-ink">拾光 · AI 内容工坊</h1>

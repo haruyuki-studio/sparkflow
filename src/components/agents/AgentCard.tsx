@@ -152,7 +152,7 @@ export function AgentCard({ agent, gateways, candidates, onSaved }: AgentCardPro
             <h3 className="text-heading font-semibold text-ink">{agent.label}</h3>
             <p className="max-w-xl text-body text-ink-secondary">{agent.description}</p>
           </div>
-          <Pill data-testid="agent-ready-badge" tone={agent.ready ? "published" : "neutral"}>
+          <Pill data-testid="agent-ready-badge" tone={agent.ready ? "done" : "neutral"}>
             {agent.ready ? "就绪" : "未就绪"}
           </Pill>
         </div>
@@ -285,7 +285,7 @@ export function AgentCard({ agent, gateways, candidates, onSaved }: AgentCardPro
                 type="button"
                 onClick={() => void reset()}
                 disabled={resetting}
-                className={buttonClass({ variant: "warning", size: "sm" })}
+                className={buttonClass({ variant: "primary", size: "sm" })}
               >
                 确认恢复
               </button>
