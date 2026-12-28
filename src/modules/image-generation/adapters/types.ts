@@ -53,4 +53,9 @@ export const IMAGE_ERROR_CODES = {
   format: "UPSTREAM_FORMAT",
   /** 部分原图成功、部分失败：阶段仍有产出，但原因要留在阶段 `error` 上（AC-05-5）。 */
   partial: "UPSTREAM_PARTIAL",
+  /**
+   * 图片生成网关还没配：执行前就该拦下，界面提示去设置页填地址与密钥（AC-04-6），
+   * 不允许静默换用别的上游。
+   */
+  gatewayNotConfigured: "GATEWAY_NOT_CONFIGURED",
 } as const;

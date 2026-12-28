@@ -215,3 +215,23 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/*
+ * 「进行中」指示点的呼吸（§5.4：1.1s 循环）。写在全局而不是组件里：
+ * 执行步的阶段指示点与后续任何「跑着」的标记共用同一段动效，改一处即可。
+ */
+@keyframes stage-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 var(--status-running-soft);
+  }
+  50% {
+    opacity: 0.72;
+    box-shadow: 0 0 0 3px var(--status-running-soft);
+  }
+}
+
+.stage-pulse {
+  animation: stage-pulse var(--duration-pulse) ease-in-out infinite;
+}

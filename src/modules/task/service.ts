@@ -12,10 +12,11 @@ import {
   listTaskAssetRecords,
   listTaskRecords,
   upsertTaskAssetRecord,
+  updateTaskStatusRecord,
   type TaskAssetRecord,
   type TaskRecord,
 } from "./repo";
-import { TASK_PURPOSE_LABELS, type CreateTaskInput, type TaskPurpose } from "./schema";
+import { TASK_PURPOSE_LABELS, type CreateTaskInput, type TaskPurpose, type TaskStatus } from "./schema";
 
 export interface TaskView extends Omit<TaskRecord, "createdAt" | "updatedAt"> {
   purposeLabel: string;
@@ -47,6 +48,14 @@ export async function getTask(id: string): Promise<TaskView> {
 
 export async function createTask(input: CreateTaskInput): Promise<TaskView> {
   return toTaskView(await createTaskRecord(input));
+}
+
+/**
+ * 改任务状态。任务状态由执行派生（docs/prd/00-overview.md 第 7 节、PRD MUST NOT），
+ * 所以唯一的调用方是执行 worker：阶段出结果它跟着变，界面不直接写这个字段。
+ */
+export async function setTaskStatus(id: string, status: TaskStatus): Promise<TaskView> {
+  return toTaskView(await updateTaskStatusRecord(id, status));
 }
 
 export async function removeTask(id: string): Promise<void> {

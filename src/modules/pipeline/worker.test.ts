@@ -1,0 +1,300 @@
+import { describe, expect, it } from "vitest";
+import { STAGE_KEY_LABELS, STAGE_KEYS, type StageKey } from "./constants";
+import type { StageHandler, StageHandlers, StageImage } from "./handlers";
+import { createPipelineWorker } from "./worker";
+import type { ArtifactInput, ClaimedRun, PipelineStore, PipelineTaskSnapshot } from "./store";
+
+/**
+ * 四段编排（MKACG-1071）。
+ *
+ * store 用内存实现：worker 只依赖 `PipelineStore` 接口，于是「逐段推进」「第 2 段失败后
+ * 后续段不开始」「重启恢复」都能直接断言，不必连数据库。
+ *
+ * AC-04-1 四段顺序固定；AC-04-2 第 2 段失败则后续段仍 pending、任务进 failed。
+ */
+
+const TASK: PipelineTaskSnapshot = {
+  id: "task-1",
+  title: "亚麻桌布贴图",
+  purpose: "compose",
+  ratio: "4:3",
+  material: "亚麻",
+  outputSize: "1024x1024",
+  sceneStyle: null,
+  unifyLight: false,
+  assetIds: { motif: "asset-1", scene: "asset-2" },
+};
+
+interface MemoryStage {
+  key: StageKey;
+  name: string;
+  status: string;
+  log: string | null;
+  error: unknown;
+}
+
+interface MemoryRun {
+  runId: string;
+  taskId: string;
+  attempt: number;
+  status: string;
+  stages: MemoryStage[];
+}
+
+/** 只实现 worker 用到的四种动作，其余全部记在 `calls` 里供断言。 */
+function createMemoryStore(run: MemoryRun) {
+  const taskStatuses: string[] = [];
+  const artifacts: ArtifactInput[] = [];
+  const calls: string[] = [];
+  let queue: MemoryRun[] = [run];
+
+  const store: PipelineStore = {
+    async claimNextRun(): Promise<ClaimedRun | null> {
+      const next = queue.shift();
+      if (!next) return null;
+      next.status = "running";
+      calls.push("claim");
+      return { runId: next.runId, taskId: next.taskId, attempt: next.attempt, task: TASK };
+    },
+    async markStageRunning(_runId, key) {
+      const stage = run.stages.find((item) => item.key === key);
+      if (stage) stage.status = "running";
+      calls.push(`running:${key}`);
+      return stage ? 1 : 0;
+    },
+    async finishStage(_runId, key, input) {
+      const stage = run.stages.find((item) => item.key === key);
+      if (!stage) return 0;
+      stage.status = input.status;
+      stage.log = input.log;
+      stage.error = input.error;
+      calls.push(`${input.status}:${key}`);
+      return 1;
+    },
+    async finishRun(_runId, input) {
+      run.status = input.status;
+      calls.push(`run:${input.status}`);
+      return 1;
+    },
+    async setTaskStatus(_taskId, status) {
+      taskStatuses.push(status);
+    },
+    async saveArtifact(input) {
+      artifacts.push(input);
+    },
+    async failInterrupted() {
+      return 0;
+    },
+  };
+
+  return {
+    store,
+    calls,
+    taskStatuses,
+    artifacts,
+    /** 测试里补一条待执行，模拟重做。 */
+    enqueue(next: MemoryRun) {
+      queue = [next];
+    },
+  };
+}
+
+function memoryRun(): MemoryRun {
+  return {
+    runId: "run-1",
+    taskId: TASK.id,
+    attempt: 1,
+    status: "pending",
+    stages: ["read", "compose", "selfcheck", "emit"].map((key) => ({
+      key: key as StageKey,
+      name: STAGE_KEY_LABELS[key as StageKey],
+      status: "pending",
+      log: null,
+      error: null,
+    })),
+  };
+}
+
+const PNG: StageImage = { bytes: Buffer.from("png-bytes"), mimeType: "image/png", width: 8, height: 8 };
+
+/**
+ * 只给「贴图合成」这条用途的四段实现，其余段落到兜底：
+ * 真实实现必须十段都有，测试关心的是顺序与失败传播，不关心别的用途。
+ */
+function stageHandlers(overrides: Partial<Record<StageKey, StageHandler>> = {}): StageHandlers {
+  const fallback: StageHandler = async () => {
+    throw new Error("这个用途不该跑到这一段");
+  };
+  const entries = STAGE_KEYS.map((key) => [key, overrides[key] ?? fallback] as const);
+  return Object.fromEntries(entries) as StageHandlers;
+}
+
+/** 中间段都交同一张图；`emit` 交成品图。 */
+function happyHandlers(): StageHandlers {
+  const repaint: StageHandler = async (context) => ({
+    log: `${context.stage.name}完成`,
+    image: PNG,
+  });
+  return stageHandlers({
+    read: async () => ({ log: "已读取图案源图与场景底图" }),
+    compose: repaint,
+    selfcheck: repaint,
+    emit: async () => ({ log: "输出 8K 成品图", image: PNG }),
+  });
+}
+
+const writeArtifact = async () => ({
+  storageKey: "artifacts/run-1/attempt-1.png",
+  mimeType: "image/png",
+  bytes: PNG.bytes.byteLength,
+  width: 8,
+  height: 8,
+});
+
+describe("createPipelineWorker", () => {
+  it("AC-04-1 四段按顺序推进，结束后执行完成、任务进待校验", async () => {
+    const run = memoryRun();
+    const memory = createMemoryStore(run);
+    const worker = createPipelineWorker({
+      store: memory.store,
+      handlers: happyHandlers(),
+      writeArtifact,
+    });
+
+    const result = await worker.runOnce();
+
+    expect(result).toEqual({ ran: true, runId: "run-1", status: "done" });
+    expect(memory.calls).toEqual([
+      "claim",
+      "running:read",
+      "done:read",
+      "running:compose",
+      "done:compose",
+      "running:selfcheck",
+      "done:selfcheck",
+      "running:emit",
+      "done:emit",
+      "run:done",
+    ]);
+    expect(run.stages.map((stage) => stage.status)).toEqual(["done", "done", "done", "done"]);
+    expect(run.stages.map((stage) => stage.name)).toEqual([
+      "读取素材",
+      "贴图合成",
+      "自检（接缝 · 光影）",
+      "输出成品",
+    ]);
+    // 任务状态由执行派生：开始跑是 running，四段完成是 review。
+    expect(memory.taskStatuses).toEqual(["running", "review"]);
+    expect(memory.artifacts).toHaveLength(1);
+    expect(memory.artifacts[0].storageKey).toBe("artifacts/run-1/attempt-1.png");
+  });
+
+  it("AC-04-2 第 2 段失败后第 3、4 段仍是等待，任务进 failed", async () => {
+    const run = memoryRun();
+    const memory = createMemoryStore(run);
+    const worker = createPipelineWorker({
+      store: memory.store,
+      handlers: stageHandlers({
+        read: async () => ({ log: "已读取图案源图与场景底图" }),
+        compose: async () => {
+          throw new Error("上游拒绝了这次生成");
+        },
+        emit: async () => ({ log: "输出 8K 成品图", image: PNG }),
+      }),
+      writeArtifact,
+    });
+
+    const result = await worker.runOnce();
+
+    expect(result.status).toBe("failed");
+    expect(run.status).toBe("failed");
+    expect(run.stages.map((stage) => stage.status)).toEqual(["done", "failed", "pending", "pending"]);
+    expect(memory.taskStatuses).toEqual(["running", "failed"]);
+    // 没有成品图：失败的执行不能拿旧图冒充。
+    expect(memory.artifacts).toHaveLength(0);
+    // 失败段之后的阶段没有被点亮。
+    expect(memory.calls).not.toContain("running:selfcheck");
+    expect(memory.calls).not.toContain("running:emit");
+
+    const failed = run.stages[1];
+    expect(failed.error).toMatchObject({ message: "上游拒绝了这次生成" });
+  });
+
+  it("emit 没有交出成品图时判这次执行失败", async () => {
+    const run = memoryRun();
+    const memory = createMemoryStore(run);
+    const worker = createPipelineWorker({
+      store: memory.store,
+      handlers: stageHandlers({
+        read: async () => ({ log: "已读取素材" }),
+        compose: async () => ({ log: "贴图合成完成", image: PNG }),
+        selfcheck: async () => ({ log: "自检通过" }),
+        emit: async () => ({ log: "输出成品" }),
+      }),
+      writeArtifact,
+    });
+
+    const result = await worker.runOnce();
+
+    expect(result.status).toBe("failed");
+    expect(run.stages[3].status).toBe("failed");
+    expect(memory.artifacts).toHaveLength(0);
+  });
+
+  it("阶段日志在写库前压成一行并截断", async () => {
+    const run = memoryRun();
+    const memory = createMemoryStore(run);
+    const worker = createPipelineWorker({
+      store: memory.store,
+      handlers: stageHandlers({
+        read: async () => ({ log: `第一行\n第二行${"补".repeat(400)}` }),
+        compose: async () => ({ log: "贴图合成完成", image: PNG }),
+        selfcheck: async () => ({ log: "自检通过" }),
+        emit: async () => ({ log: "输出成品", image: PNG }),
+      }),
+      writeArtifact,
+    });
+
+    await worker.runOnce();
+
+    const log = run.stages[0].log ?? "";
+    expect(log).not.toContain("\n");
+    expect(log.length).toBeLessThanOrEqual(120);
+  });
+
+  it("队列空时这一轮什么也不做", async () => {
+    const run = memoryRun();
+    const memory = createMemoryStore(run);
+    memory.enqueue(null as unknown as MemoryRun);
+    memory.store.claimNextRun = async () => null;
+
+    const worker = createPipelineWorker({
+      store: memory.store,
+      handlers: happyHandlers(),
+      writeArtifact,
+    });
+
+    expect(await worker.runOnce()).toEqual({ ran: false });
+  });
+
+  it("重启恢复把残留的执行改判为失败", async () => {
+    const run = memoryRun();
+    const memory = createMemoryStore(run);
+    const recovered: unknown[] = [];
+    memory.store.failInterrupted = async (error) => {
+      recovered.push(error);
+      run.status = "failed";
+      return 1;
+    };
+
+    const worker = createPipelineWorker({
+      store: memory.store,
+      handlers: happyHandlers(),
+      writeArtifact,
+    });
+
+    expect(await worker.recover()).toBe(1);
+    expect(run.status).toBe("failed");
+    expect(recovered[0]).toMatchObject({ code: "PIPELINE_INTERRUPTED" });
+  });
+});
