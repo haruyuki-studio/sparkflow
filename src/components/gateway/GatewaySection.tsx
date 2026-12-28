@@ -39,14 +39,17 @@ export function GatewaySection({ initialSlots }: GatewaySectionProps) {
     setTestingRole(role);
     setNotice(null);
     try {
-      const data = await fetchJson<{ result: { outcome: string; ok: boolean; message: string } }>(
-        `/api/gateways/${role}/test`,
-        { method: "POST" },
-      );
+      const data = await fetchJson<{
+        result: { outcome: string; ok: boolean; message: string };
+        lastTestMs: number;
+      }>(`/api/gateways/${role}/test`, { method: "POST" });
       await load();
+      // 四类结论都要带耗时（MUST 4）：失败时耗时同样是判断「地址是否可达」的依据。
       setNotice({
         tone: data.result.ok ? "positive" : "danger",
-        text: data.result.ok ? "连接正常" : `测试未通过：${data.result.message}`,
+        text: data.result.ok
+          ? `连接正常 · ${data.lastTestMs}ms`
+          : `测试未通过（${data.lastTestMs}ms）：${data.result.message}`,
       });
     } catch (error) {
       setNotice({ tone: "danger", text: error instanceof Error ? error.message : "测试失败" });
@@ -82,100 +85,110 @@ export function GatewaySection({ initialSlots }: GatewaySectionProps) {
       {notice ? <p className={noticeClass(notice.tone)}>{notice.text}</p> : null}
 
       <div className="grid gap-3 min-[960px]:grid-cols-3">
-        {slots.map((slot) => (
-          <Panel
-            key={slot.role}
-            testId={`gateway-slot-${slot.role}`}
-            title={slot.roleLabel}
-            description={slot.description}
-            actions={
-              slot.gateway ? (
-                <Pill tone={slot.gateway.lastTest?.ok ? "done" : "bad"}>
-                  {lastTestText(slot.gateway)}
-                </Pill>
-              ) : (
-                <Pill tone="draft">未配置</Pill>
-              )
-            }
-          >
-            {slot.gateway ? (
-              <div className="space-y-3">
-                <dl className="space-y-1 text-footnote">
-                  <Row label="名称" value={slot.gateway.name} />
-                  <Row label="协议" value={slot.gateway.protocolLabel} />
-                  <Row label="地址" value={slot.gateway.baseUrl} monospace />
-                  <Row label="密钥" value={slot.gateway.apiKeyMask} monospace />
-                  <Row label="模型" value={slot.gateway.modelId ?? "使用网关默认"} />
-                </dl>
+        {slots.map((slot) => {
+          const detail = lastTestDetail(slot.gateway);
+          return (
+            <Panel
+              key={slot.role}
+              className="min-w-0"
+              testId={`gateway-slot-${slot.role}`}
+              title={slot.roleLabel}
+              description={slot.description}
+              actions={
+                slot.gateway ? (
+                  <Pill tone={slot.gateway.lastTest?.ok ? "done" : "bad"}>
+                    {lastTestText(slot.gateway)}
+                  </Pill>
+                ) : (
+                  <Pill tone="draft">未配置</Pill>
+                )
+              }
+            >
+              {slot.gateway ? (
+                <div className="space-y-3">
+                  <dl className="space-y-1 text-footnote">
+                    <Row label="名称" value={slot.gateway.name} />
+                    <Row label="协议" value={slot.gateway.protocolLabel} />
+                    <Row label="地址" value={slot.gateway.baseUrl} monospace />
+                    <Row label="密钥" value={slot.gateway.apiKeyMask} monospace />
+                    <Row label="模型" value={slot.gateway.modelId ?? "使用网关默认"} />
+                  </dl>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    className={buttonClass({ variant: "secondary", size: "sm" })}
-                    onClick={() => runTest(slot.role)}
-                    disabled={testingRole === slot.role}
-                  >
-                    {testingRole === slot.role ? "测试中…" : "测试连接"}
-                  </button>
-                  <button
-                    type="button"
-                    className={buttonClass({ variant: "ghost", size: "sm" })}
-                    onClick={() => setEditing(slot)}
-                  >
-                    编辑
-                  </button>
-                  {confirmingRole === slot.role ? (
-                    <span className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        className={buttonClass({ variant: "danger", size: "sm" })}
-                        onClick={() => remove(slot.role)}
-                        disabled={busy}
-                      >
-                        确认删除
-                      </button>
-                      <button
-                        type="button"
-                        className={buttonClass({ variant: "ghost", size: "sm" })}
-                        onClick={() => setConfirmingRole(null)}
-                      >
-                        取消
-                      </button>
-                    </span>
-                  ) : (
+                  {detail ? (
+                    <p className="min-w-0 text-caption break-words text-ink-tertiary">
+                      最近一次测试：{detail}
+                    </p>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      className={buttonClass({ variant: "secondary", size: "sm" })}
+                      onClick={() => runTest(slot.role)}
+                      disabled={testingRole === slot.role}
+                    >
+                      {testingRole === slot.role ? "测试中…" : "测试连接"}
+                    </button>
                     <button
                       type="button"
                       className={buttonClass({ variant: "ghost", size: "sm" })}
-                      onClick={() => setConfirmingRole(slot.role)}
+                      onClick={() => setEditing(slot)}
                     >
-                      删除
+                      编辑
                     </button>
-                  )}
-                </div>
+                    {confirmingRole === slot.role ? (
+                      <span className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          className={buttonClass({ variant: "danger", size: "sm" })}
+                          onClick={() => remove(slot.role)}
+                          disabled={busy}
+                        >
+                          确认删除
+                        </button>
+                        <button
+                          type="button"
+                          className={buttonClass({ variant: "ghost", size: "sm" })}
+                          onClick={() => setConfirmingRole(null)}
+                        >
+                          取消
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className={buttonClass({ variant: "ghost", size: "sm" })}
+                        onClick={() => setConfirmingRole(slot.role)}
+                      >
+                        删除
+                      </button>
+                    )}
+                  </div>
 
-                {slot.gateway.references.length > 0 ? (
-                  <p className="text-caption text-warning">
-                    被以下 Agent 使用，删除前先解绑：
-                    {slot.gateway.references.map((item) => item.name).join("、")}
+                  {slot.gateway.references.length > 0 ? (
+                    <p className="text-caption text-warning">
+                      被以下 Agent 使用，删除前先解绑：
+                      {slot.gateway.references.map((item) => item.name).join("、")}
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-footnote text-ink-secondary">
+                    还没有配置。协议固定为 {slot.protocolLabel}。
                   </p>
-                ) : null}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <p className="text-footnote text-ink-secondary">
-                  还没有配置。协议固定为 {slot.protocolLabel}。
-                </p>
-                <button
-                  type="button"
-                  className={buttonClass({ variant: "primary", size: "sm" })}
-                  onClick={() => setEditing(slot)}
-                >
-                  配置网关
-                </button>
-              </div>
-            )}
-          </Panel>
-        ))}
+                  <button
+                    type="button"
+                    className={buttonClass({ variant: "primary", size: "sm" })}
+                    onClick={() => setEditing(slot)}
+                  >
+                    配置网关
+                  </button>
+                </div>
+              )}
+            </Panel>
+          );
+        })}
       </div>
 
       {editing ? (
@@ -193,11 +206,44 @@ export function GatewaySection({ initialSlots }: GatewaySectionProps) {
   );
 }
 
-function lastTestText(gateway: GatewayView): string {
+/**
+ * 最近一次测试的「结论 · 耗时」，放在卡片右上角的标签里。
+ *
+ * 成功与失败都要带耗时（docs/prd/07-settings.md MUST 4、AC-07-4 的「结论与耗时」）：
+ * 失败时耗时正是判断「地址不通」还是「参数不对」的依据，只给结论等于少一半信息。
+ *
+ * 标签只放**类别**（已连接 / 鉴权失败 / 模型不可用 / 配置错误 / 网络错误）+ 耗时，
+ * 上游返回的长句走 `lastTestDetail`：整句塞进标签会在窄屏把卡片撑破，整页横向滚动
+ * （AC-D-4「375×812 下五入口页面都不横向溢出」）。
+ */
+export function lastTestText(gateway: GatewayView): string {
   const last = gateway.lastTest;
   if (!last) return "未测试";
-  if (last.ok) return last.ms === null ? "已连接" : `已连接 · ${last.ms}ms`;
-  return last.reason ? `未连接：${last.reason}` : "未连接";
+  const elapsed = last.ms === null ? "" : ` · ${last.ms}ms`;
+  if (last.ok) return `已连接${elapsed}`;
+  const head = splitLastTestReason(last.reason).head;
+  return head ? `${head}${elapsed}` : `未连接${elapsed}`;
+}
+
+/**
+ * 最近一次测试的详细说明：成功时是探测到的摘要，失败时是上游返回的那句话。
+ *
+ * 库里存的失败原因是 `类别：详情`（`src/modules/gateway/service.ts` 的 `failureLabel`），
+ * 类别进标签、详情留在卡片正文里换行显示。
+ */
+export function lastTestDetail(gateway: GatewayView | null): string | null {
+  const last = gateway?.lastTest;
+  if (!last?.reason) return null;
+  if (last.ok) return last.reason;
+  return splitLastTestReason(last.reason).detail;
+}
+
+/** 把 `类别：详情` 拆开；格式对不上（老记录、纯长句）时只当详情，标签退回「未连接」。 */
+function splitLastTestReason(reason: string | null): { head: string | null; detail: string | null } {
+  if (!reason) return { head: null, detail: null };
+  const index = reason.indexOf("：");
+  if (index <= 0) return { head: null, detail: reason };
+  return { head: reason.slice(0, index), detail: reason.slice(index + 1) || null };
 }
 
 function Row({

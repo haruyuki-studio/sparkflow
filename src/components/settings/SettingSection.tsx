@@ -3,16 +3,19 @@
 /**
  * 通用规则 / 功能开关 / 默认参数区块（docs/prd/07-settings.md）。
  *
- * 三组共用一份设置：布尔项渲染成 `role="switch"` 的开关（AC-07-8），文本项渲染成输入框，
- * 改动即时提交 `PATCH /api/settings`，没有单独的保存按钮。
+ * 三组共用一份设置：布尔项渲染成 `role="switch"` 的开关（AC-07-8），
+ * 默认参数渲染成下拉（值是任务参数枚举，选完即存），其余文本项才是输入框 + 保存。
+ * 所有改动即时提交 `PATCH /api/settings`，没有整块的保存按钮。
  */
 import { useState } from "react";
 
 import { fetchJson } from "@/components/api";
 import { Panel } from "@/components/ui/Panel";
 import { Switch } from "@/components/ui/Switch";
-import { INPUT_CLASS, buttonClass, noticeClass } from "@/components/ui/styles";
+import { INPUT_CLASS, SELECT_CLASS, buttonClass, noticeClass } from "@/components/ui/styles";
 import type { SettingView } from "@/modules/setting/view";
+
+import { PARAM_OPTIONS, paramOptions } from "./param-options";
 
 interface SettingSectionProps {
   initialSettings: SettingView[];
@@ -75,44 +78,62 @@ export function SettingSection({ initialSettings }: SettingSectionProps) {
         return (
           <Panel key={group.group} title={group.title} description={group.description}>
             <ul className="space-y-3">
-              {items.map((item) => (
-                <li key={item.key} className="flex items-start justify-between gap-4">
-                  <div className="space-y-0.5">
-                    <p className="text-body text-ink">{item.label}</p>
-                    <p className="text-caption text-ink-tertiary">{item.description}</p>
-                  </div>
+              {items.map((item) => {
+                const options = PARAM_OPTIONS[item.key];
+                return (
+                  <li key={item.key} className="flex items-start justify-between gap-4">
+                    <div className="space-y-0.5">
+                      <p className="text-body text-ink">{item.label}</p>
+                      <p className="text-caption text-ink-tertiary">{item.description}</p>
+                    </div>
 
-                  {item.kind === "boolean" ? (
-                    <Switch
-                      checked={Boolean(item.value)}
-                      disabled={busyKey === item.key}
-                      label={item.label}
-                      onChange={(next) => patch(item.key, next)}
-                    />
-                  ) : (
-                    <span className="flex items-center gap-2">
-                      <input
-                        className={INPUT_CLASS + " w-28"}
-                        value={drafts[item.key] ?? String(item.value)}
-                        onChange={(event) =>
-                          setDrafts((drafts) => ({ ...drafts, [item.key]: event.target.value }))
-                        }
-                        aria-label={item.label}
-                        data-testid={`setting-input-${item.key}`}
-                      />
-                      <button
-                        type="button"
-                        className={buttonClass({ variant: "secondary", size: "sm" })}
-                        onClick={() => patch(item.key, drafts[item.key] ?? String(item.value))}
+                    {item.kind === "boolean" ? (
+                      <Switch
+                        checked={Boolean(item.value)}
                         disabled={busyKey === item.key}
-                        data-testid={`setting-save-${item.key}`}
+                        label={item.label}
+                        onChange={(next) => patch(item.key, next)}
+                      />
+                    ) : options ? (
+                      <select
+                        className={SELECT_CLASS + " w-40"}
+                        value={String(item.value)}
+                        onChange={(event) => patch(item.key, event.target.value)}
+                        aria-label={item.label}
+                        disabled={busyKey === item.key}
+                        data-testid={`setting-input-${item.key}`}
                       >
-                        保存
-                      </button>
-                    </span>
-                  )}
-                </li>
-              ))}
+                        {paramOptions(item.key, String(item.value)).map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="flex items-center gap-2">
+                        <input
+                          className={INPUT_CLASS + " w-28"}
+                          value={drafts[item.key] ?? String(item.value)}
+                          onChange={(event) =>
+                            setDrafts((drafts) => ({ ...drafts, [item.key]: event.target.value }))
+                          }
+                          aria-label={item.label}
+                          data-testid={`setting-input-${item.key}`}
+                        />
+                        <button
+                          type="button"
+                          className={buttonClass({ variant: "secondary", size: "sm" })}
+                          onClick={() => patch(item.key, drafts[item.key] ?? String(item.value))}
+                          disabled={busyKey === item.key}
+                          data-testid={`setting-save-${item.key}`}
+                        >
+                          保存
+                        </button>
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </Panel>
         );
@@ -120,4 +141,3 @@ export function SettingSection({ initialSettings }: SettingSectionProps) {
     </section>
   );
 }
-

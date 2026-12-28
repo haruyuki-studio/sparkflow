@@ -80,6 +80,26 @@
   --status-running-soft: #e9eef9;
 }
 
+/*
+ * 设置页的外观色条（`docs/prd/07-settings.md`「页面结构」第 1 项）：三格分别是 `--bg`、
+ * `--panel` 与强调色。前两格三套主题一致，所以选主题的差别全靠第三格。
+ *
+ * 强调色那格按选项写死三套主题的 `--accent-strong`：色条要显示「这套主题长什么样」，
+ * 不能跟着当前主题一起变，否则三个选项的第三格永远相同。三个选项都有 `data-swatch`，
+ * 所以只按取值写死，不再留一条跟着当前主题走的兜底声明（同特异性且会被完全覆盖）。
+ * 颜色只写在这个文件里（`src/components/ui/design-tokens.test.ts` AC-D-1）。
+ */
+[data-swatch="cinnabar"] {
+  background-color: #b3261e;
+}
+
+[data-swatch="pine"] {
+  background-color: #1e5544;
+}
+
+[data-swatch="indigo"] {
+  background-color: #2a4a8a;
+}
 @theme inline {
   /* 颜色 → class：bg-* / text-* / border-* / outline-* / ring-* / accent-*
      `inline` 是主题切换的前提：工具类里写的是 `var(--accent)`，属性切换时按元素重新取值。 */
