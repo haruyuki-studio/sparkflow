@@ -100,7 +100,8 @@ export const SHELL_COPY = {
   mobileNavLabel: "底部导航",
   mainAction: "新建任务",
   logout: "退出登录",
-
+  /** 键盘跳过导航的链接文案（§9.3「跳到主要内容」）。 */
+  skipToContent: "跳到主要内容",
 } as const;
 
 /** 当前路径是否属于该导航项：命中自身或以自身为前缀的子路径。 */

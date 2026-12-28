@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { CopyBlocks } from "@/components/copy/CopyBlocks";
 import { Panel } from "@/components/ui/Panel";
 import { Pill, type PillTone } from "@/components/ui/Pill";
-import { KIND_TAG_CLASS } from "@/components/ui/styles";
+import { KIND_TAG_CLASS, PAGE_TITLE_CLASS } from "@/components/ui/styles";
 import { TaskDetailActions } from "@/components/ui/task-detail-actions";
 import { TaskDetailArtifact } from "@/components/ui/task-detail-artifact";
 import { TaskDetailChecks } from "@/components/ui/task-detail-checks";
@@ -75,7 +75,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
         <p className="text-caption font-semibold tracking-wide text-ink-tertiary" data-testid="page-eyebrow">
           任务详情
         </p>
-        <h1 className="text-title font-semibold text-ink" data-testid="task-title">
+        <h1 className={PAGE_TITLE_CLASS} data-testid="task-title">
           {task.title}
         </h1>
         <p className="flex flex-wrap items-center gap-2">
@@ -89,7 +89,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
         </p>
       </header>
 
-      <div className="grid gap-4 min-[1040px]:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid gap-4 min-[720px]:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] min-[1180px]:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
         <div className="space-y-4">
           <TaskDetailArtifact
             // 换了执行就重挂载：轮询与进度都按新一轮重来，不沿用上一轮已落定的记录。

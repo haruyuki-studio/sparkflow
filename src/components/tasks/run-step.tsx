@@ -229,7 +229,7 @@ export function RunStep({ taskId, purpose, hint, onSettled }: RunStepProps) {
     "等待开始";
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-start">
+    <div className="grid gap-4 min-[720px]:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] min-[720px]:items-start min-[1180px]:grid-cols-2">
       <div
         className="relative overflow-hidden rounded-lg border border-line bg-soft"
         style={{ aspectRatio: "4 / 3" }}

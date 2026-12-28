@@ -7,22 +7,20 @@
  * 通过走 `POST /approve`，重做走 `POST /runs`，删除走 `DELETE /api/tasks/[id]`，
  * 继续配置走 `PATCH /api/tasks/[id]`。状态一律由服务端改，界面不自己写（PRD MUST 5）。
  */
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { fetchJson } from "@/components/api";
+import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
 import {
   CHECKBOX_CLASS,
-  DIALOG_TITLE_CLASS,
   FIELD_CLASS,
   HINT_CLASS,
   LABEL_CLASS,
-  OVERLAY_CLASS,
   SELECT_CLASS,
   TEXTAREA_CLASS,
   buttonClass,
-  dialogClass,
 } from "@/components/ui/styles";
 import {
   deleteConfirmOf,
@@ -75,14 +73,17 @@ export function TaskDetailActions({ task, allPassed }: TaskDetailActionsProps) {
   return (
     <>
       <div
-        className="flex flex-wrap items-center justify-end gap-2 rounded-lg border border-line bg-panel px-3.5 py-2.5 shadow-card"
+        className="flex flex-col items-stretch gap-2 rounded-lg border border-line bg-panel px-3.5 py-2.5 shadow-card min-[720px]:flex-row min-[720px]:flex-wrap min-[720px]:items-center min-[720px]:justify-end"
         data-testid="detail-actions"
       >
         {actions.map((action) => (
           <button
             key={action.id}
             type="button"
-            className={buttonClass({ variant: action.variant })}
+            className={buttonClass({
+              variant: action.variant,
+              className: "w-full min-[720px]:w-auto",
+            })}
             data-testid={`detail-action-${action.id}`}
             disabled={busy}
             onClick={() => void run(action.id)}
@@ -115,16 +116,6 @@ export function TaskDetailActions({ task, allPassed }: TaskDetailActionsProps) {
   );
 }
 
-function Dialog({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className={OVERLAY_CLASS} role="presentation">
-      <div role="dialog" aria-modal="true" aria-label={label} className={dialogClass({ width: "md" })}>
-        {children}
-      </div>
-    </div>
-  );
-}
-
 function DialogButtons({
   confirmLabel,
   busy,
@@ -147,6 +138,7 @@ function DialogButtons({
       </button>
       <button
         type="button"
+        data-dialog-primary
         className={buttonClass({ variant: danger ? "danger" : "primary" })}
         onClick={onConfirm}
         disabled={busy}
@@ -184,8 +176,7 @@ function DeleteDialog({
   }
 
   return (
-    <Dialog label={confirm.title}>
-      <h2 className={DIALOG_TITLE_CLASS}>{confirm.title}</h2>
+    <Dialog title={confirm.title} width="md" onClose={onClose}>
       <p className="text-body text-ink-secondary" data-testid="delete-confirm-text">
         {confirm.description}
       </p>
@@ -234,8 +225,7 @@ function ReworkDialog({ task, onClose }: { task: TaskView; onClose: () => void }
   }
 
   return (
-    <Dialog label="按建议重做">
-      <h2 className={DIALOG_TITLE_CLASS}>按建议重做</h2>
+    <Dialog title="按建议重做" width="md" onClose={onClose}>
       <p className="text-body text-ink-secondary">
         挑要改的方向，再写一句想怎么改。参数保持不动（PRD MUST NOT 1）。
       </p>
@@ -316,8 +306,7 @@ function ParamsDialog({ task, onClose }: { task: TaskView; onClose: () => void }
   }
 
   return (
-    <Dialog label="继续配置">
-      <h2 className={DIALOG_TITLE_CLASS}>继续配置</h2>
+    <Dialog title="继续配置" width="md" onClose={onClose}>
       <p className="text-body text-ink-secondary">草稿任务还能改参数；一执行就固化了。</p>
 
       <label className={FIELD_CLASS}>

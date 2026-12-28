@@ -90,8 +90,10 @@ async function dropData(
 }
 
 async function choosePurpose(page: Page, label: string): Promise<void> {
-  await page.getByRole("button", { name: label }).click();
-  await expect(page.getByRole("button", { name: label })).toHaveAttribute("aria-pressed", "true");
+  // 限定在用途卡这一组里找：素材按钮的无障碍名来自素材名，库里可能有同样开头的素材。
+  const card = page.getByTestId("purpose-options").getByRole("button", { name: label });
+  await card.click();
+  await expect(card).toHaveAttribute("aria-pressed", "true");
 }
 
 async function pickAsset(page: Page, name: string): Promise<void> {

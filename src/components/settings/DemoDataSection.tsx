@@ -13,15 +13,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { resetDemoData } from "@/app/(app)/settings/actions";
+import { Dialog } from "@/components/ui/Dialog";
 import { Panel } from "@/components/ui/Panel";
-import {
-  buttonClass,
-  DIALOG_TITLE_CLASS,
-  dialogClass,
-  HINT_CLASS,
-  noticeClass,
-  OVERLAY_CLASS,
-} from "@/components/ui/styles";
+import { HINT_CLASS, buttonClass, noticeClass } from "@/components/ui/styles";
 
 type NoticeTone = "positive" | "danger";
 
@@ -98,46 +92,38 @@ export function DemoDataSection() {
       </div>
 
       {confirming ? (
-        <div className={OVERLAY_CLASS} role="presentation" onClick={close}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={RESET_DIALOG_TITLE}
-            className={dialogClass({ width: "md" })}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h2 className={DIALOG_TITLE_CLASS}>{RESET_DIALOG_TITLE}</h2>
-            {RESET_DIALOG_LINES.map((line) => (
-              <p key={line} className="text-body text-ink-secondary">
-                {line}
-              </p>
-            ))}
-            {notice && notice.tone === "danger" ? (
-              <p className={noticeClass("danger")} data-testid="demo-reset-error">
-                {notice.text}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap justify-end gap-2">
-              <button
-                type="button"
-                className={buttonClass({ variant: "secondary" })}
-                disabled={busy}
-                onClick={close}
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                data-testid="demo-reset-confirm"
-                className={buttonClass({ variant: "danger" })}
-                disabled={busy}
-                onClick={confirm}
-              >
-                {busy ? "正在重置…" : "确认重置"}
-              </button>
-            </div>
+        <Dialog title={RESET_DIALOG_TITLE} width="md" onClose={close}>
+          {RESET_DIALOG_LINES.map((line) => (
+            <p key={line} className="text-body text-ink-secondary">
+              {line}
+            </p>
+          ))}
+          {notice && notice.tone === "danger" ? (
+            <p className={noticeClass("danger")} data-testid="demo-reset-error">
+              {notice.text}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              className={buttonClass({ variant: "secondary" })}
+              disabled={busy}
+              onClick={close}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              data-testid="demo-reset-confirm"
+              data-dialog-primary
+              className={buttonClass({ variant: "danger" })}
+              disabled={busy}
+              onClick={confirm}
+            >
+              {busy ? "正在重置…" : "确认重置"}
+            </button>
           </div>
-        </div>
+        </Dialog>
       ) : null}
     </Panel>
   );

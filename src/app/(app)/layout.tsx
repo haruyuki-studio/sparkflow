@@ -36,6 +36,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <ToastProvider>
       <div className="min-h-screen bg-bg">
+        {/*
+          跳到主要内容（§9.3 键盘）：Tab 第一下就出现，回车跳过侧栏与标签栏。
+          平时 `sr-only` 收起来，聚焦时变成左上角的一块浮层。
+        */}
+        <a
+          href="#main"
+          data-testid="skip-link"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2 focus:text-body focus:font-semibold focus:text-ink focus:shadow-pop"
+        >
+          {SHELL_COPY.skipToContent}
+        </a>
+
         {/* 桌面侧栏：<720px 整体隐藏，顶层导航改由下面的底部标签栏承担。 */}
         <aside
           aria-label={SHELL_COPY.sidebarLabel}
@@ -44,7 +56,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <div className="flex items-center gap-2.5 px-5 pb-5">
             <span
               aria-hidden
-              className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[9px] bg-accent-strong text-[14px] font-bold text-on-inverse"
+              className="flex size-7.5 shrink-0 items-center justify-center rounded-md bg-accent-strong text-body font-bold text-on-inverse"
             >
               {SHELL_COPY.brandMark}
             </span>
@@ -88,7 +100,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             ≥1180px 上 34 下 80 左右 48。窄屏底部留出 96px，固定标签栏不会盖住内容。
             内容本身最宽 1360px 居中，留白在外层，所以内边距从视口边缘算起。
           */}
-          <main className="px-4 py-4 pb-24 min-[720px]:px-8 min-[720px]:pb-[72px] min-[720px]:pt-[26px] min-[1180px]:px-12 min-[1180px]:pb-20 min-[1180px]:pt-[34px]">
+          <main
+            id="main"
+            tabIndex={-1}
+            className="px-4 py-4 pb-24 min-[720px]:px-8 min-[720px]:pb-[72px] min-[720px]:pt-[26px] min-[1180px]:px-12 min-[1180px]:pb-20 min-[1180px]:pt-[34px]"
+          >
             <div className="mx-auto w-full max-w-[1360px]">{children}</div>
           </main>
         </div>

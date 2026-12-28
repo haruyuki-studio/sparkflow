@@ -96,7 +96,7 @@ export function LibrarySection({ initialAssets }: LibrarySectionProps) {
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="search"
-          className={`${INPUT_CLASS} sm:max-w-xs`}
+          className={`${INPUT_CLASS} min-[720px]:max-w-xs`}
           value={query}
           aria-label={LIBRARY_COPY.searchLabel}
           placeholder={LIBRARY_COPY.searchPlaceholder}
@@ -147,7 +147,7 @@ export function LibrarySection({ initialAssets }: LibrarySectionProps) {
       ) : (
         <div
           aria-busy={loading}
-          className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(168px,1fr))]"
+          className="grid grid-cols-2 gap-3 min-[720px]:grid-cols-[repeat(auto-fill,minmax(168px,1fr))]"
         >
           {assets.map((asset) => (
             <AssetCard key={asset.id} asset={asset} onOpen={setOpenId} />

@@ -62,7 +62,9 @@ export function AppearanceSection() {
               </span>
               <span className="mt-2.5 flex items-center justify-between gap-2">
                 <span className="text-label font-semibold text-ink">{option.label}</span>
-                {pressed ? <span className="text-caption font-semibold text-accent">当前</span> : null}
+                {pressed ? (
+                  <span className="text-caption font-semibold text-accent-strong">当前</span>
+                ) : null}
               </span>
               <span className="mt-0.5 block text-caption text-ink-tertiary">
                 {option.description}

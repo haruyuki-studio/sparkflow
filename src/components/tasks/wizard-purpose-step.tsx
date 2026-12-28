@@ -54,7 +54,9 @@ export function WizardPurposeStep({
     <div className="space-y-6">
       <section className="space-y-3">
         <h2 className="text-heading font-semibold text-ink">明确用途</h2>
-        <div className="grid gap-2.5 min-[720px]:grid-cols-2">
+        {/* 用途卡和下面的素材按钮无障碍名都以中文开头，素材名里也可能出现同样的词，
+            所以给这组用途卡一个 testid，用例按它限定范围再按名字找。 */}
+        <div className="grid gap-2.5 min-[720px]:grid-cols-2" data-testid="purpose-options">
           {TASK_PURPOSES.map((value) => {
             const active = value === purpose;
             const tag = TASK_PURPOSE_TAGS[value];
