@@ -7,10 +7,16 @@
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
 
-  const [{ getEnv }, { ensureStorageRoot }, { startPipelineWorker }] = await Promise.all([
+  const [
+    { getEnv },
+    { ensureStorageRoot },
+    { startPipelineWorker },
+    { startCopyWorker },
+  ] = await Promise.all([
     import("./lib/env"),
     import("./lib/storage"),
     import("./modules/pipeline/worker"),
+    import("./modules/copy/worker"),
   ]);
 
   getEnv();
@@ -18,4 +24,6 @@ export async function register(): Promise<void> {
 
   // 执行链路不阻塞请求：界面入队后由它按用途推进四段。
   startPipelineWorker();
+  // 文案生成同样只入队：「生成文案」与任务完成后的自动生成都排在这条循环里。
+  startCopyWorker();
 }

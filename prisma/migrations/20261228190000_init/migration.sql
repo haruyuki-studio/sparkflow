@@ -272,3 +272,20 @@ ALTER TABLE "task_asset" ADD CONSTRAINT "task_asset_task_id_fkey" FOREIGN KEY ("
 
 -- AddForeignKey
 ALTER TABLE "task_asset" ADD CONSTRAINT "task_asset_asset_id_fkey" FOREIGN KEY ("asset_id") REFERENCES "asset"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- CreateTable
+CREATE TABLE "copy_job" (
+    "task_id" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'pending',
+    "error" JSONB,
+    "requested_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "finished_at" TIMESTAMP(3),
+
+    CONSTRAINT "copy_job_pkey" PRIMARY KEY ("task_id")
+);
+
+-- CreateIndex
+CREATE INDEX "copy_job_status_requested_at_idx" ON "copy_job"("status", "requested_at");
+
+-- AddForeignKey
+ALTER TABLE "copy_job" ADD CONSTRAINT "copy_job_task_id_fkey" FOREIGN KEY ("task_id") REFERENCES "task"("id") ON DELETE CASCADE ON UPDATE CASCADE;

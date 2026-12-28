@@ -1,9 +1,12 @@
 /**
- * 配套文案的持久化（docs/prd/00-overview.md 第 7 节 `copy_doc`）。
+ * 配套文案的持久化（docs/prd/00-overview.md 第 7 节 `copy_doc`、`copy_job`）。
  *
  * 一个任务一份文案，`task_id` 就是主键；`product_names` 存两个备选。
+ * `copy_job` 记「谁在等生成」：请求线程只入队，生成在 worker 里跑（AGENTS.md 硬性规则 7）。
  */
+import { Prisma } from "@/generated/prisma/client";
 import { getDb } from "@/lib/db";
+import { COPY_JOB_STATUSES, type CopyJobStatus } from "./constants";
 
 export interface CopyDocRecord {
   taskId: string;
@@ -14,6 +17,16 @@ export interface CopyDocRecord {
   riskNote: string;
 }
 
+/** 一条待在 worker 里跑的生成任务。 */
+export interface CopyJobRecord {
+  taskId: string;
+  status: CopyJobStatus;
+  /** `{ code, message, at }`：失败时的可读原因。 */
+  error: unknown;
+  requestedAt: Date;
+  finishedAt: Date | null;
+}
+
 const COPY_DOC_SELECT = {
   taskId: true,
   productNames: true,
@@ -22,6 +35,40 @@ const COPY_DOC_SELECT = {
   marketingPromo: true,
   riskNote: true,
 } as const;
+
+const COPY_JOB_SELECT = {
+  taskId: true,
+  status: true,
+  error: true,
+  requestedAt: true,
+  finishedAt: true,
+} as const;
+
+/**
+ * 写进 `error` 列的值。Prisma 要求「显式 JSON null」用 `Prisma.JsonNull`，
+ * 不能直接传 `null` —— 与 `pipeline/repo.ts` 同一个办法。
+ */
+type JsonWrite = Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput;
+
+function toJson(value: unknown): JsonWrite {
+  return value === null || value === undefined ? Prisma.JsonNull : (value as Prisma.InputJsonValue);
+}
+
+/**
+ * 库里 `status` 是普通字符串（Prisma 不映射枚举），出库这一处收窄成 `CopyJobStatus`。
+ *
+ * 认不出来的值一律当 `failed`：宁可让界面提示重新生成，也不要一直显示「生成中」。
+ */
+function toJobRecord(row: {
+  taskId: string;
+  status: string;
+  error: unknown;
+  requestedAt: Date;
+  finishedAt: Date | null;
+}): CopyJobRecord {
+  const known = (COPY_JOB_STATUSES as readonly string[]).includes(row.status);
+  return { ...row, status: known ? (row.status as CopyJobStatus) : "failed" };
+}
 
 export async function findCopyDocRecord(taskId: string): Promise<CopyDocRecord | null> {
   return getDb().copyDoc.findUnique({ where: { taskId }, select: COPY_DOC_SELECT });
@@ -40,4 +87,82 @@ export async function upsertCopyDocRecord(input: CopyDocRecord): Promise<CopyDoc
     },
     select: COPY_DOC_SELECT,
   });
+}
+
+/** 全部文案行；「只列已完成任务」由 `./service` 按任务状态筛，这里不重复一条 join。 */
+export async function listCopyDocRecords(): Promise<CopyDocRecord[]> {
+  return getDb().copyDoc.findMany({ select: COPY_DOC_SELECT });
+}
+
+export async function findCopyJobRecord(taskId: string): Promise<CopyJobRecord | null> {
+  const row = await getDb().copyJob.findUnique({ where: { taskId }, select: COPY_JOB_SELECT });
+  return row ? toJobRecord(row) : null;
+}
+
+export async function listCopyJobRecords(): Promise<CopyJobRecord[]> {
+  return (await getDb().copyJob.findMany({ select: COPY_JOB_SELECT })).map(toJobRecord);
+}
+
+/**
+ * 入队：没有记录就建一条 pending；已有的记录只在它已经失败时才重置回 pending。
+ *
+ * 已经排着或正在跑的不要重排 —— 同一任务同时只会有一份文案，重排只会白调一次上游。
+ */
+export async function upsertCopyJobRecord(taskId: string, now: Date): Promise<CopyJobRecord> {
+  const existing = await findCopyJobRecord(taskId);
+  if (existing && existing.status !== "failed") return existing;
+
+  const row = await getDb().copyJob.upsert({
+    where: { taskId },
+    create: { taskId, status: "pending", requestedAt: now },
+    update: { status: "pending", error: toJson(null), requestedAt: now, finishedAt: null },
+    select: COPY_JOB_SELECT,
+  });
+  return toJobRecord(row);
+}
+
+/** 认领最早入队的一条：只有仍是 pending 的行才改判得动，0 行说明被别处拿走。 */
+export async function claimCopyJobRecord(now: Date): Promise<CopyJobRecord | null> {
+  const pending = await getDb().copyJob.findFirst({
+    where: { status: "pending" },
+    select: COPY_JOB_SELECT,
+    orderBy: { requestedAt: "asc" },
+  });
+  if (!pending) return null;
+
+  const claimed = await getDb().copyJob.updateMany({
+    where: { taskId: pending.taskId, status: "pending" },
+    data: { status: "running" },
+  });
+  if (claimed.count === 0) return null;
+
+  return { ...pending, status: "running" };
+}
+
+/** 生成成功：删掉这一行（文案已经在 `copy_doc` 里，界面靠它判断完成）。 */
+export async function deleteCopyJobRecord(taskId: string): Promise<number> {
+  const result = await getDb().copyJob.deleteMany({ where: { taskId } });
+  return result.count;
+}
+
+/** 生成失败：留下可读原因，界面据此写清下一步（docs/prd/06 MUST 6）。 */
+export async function failCopyJobRecord(
+  taskId: string,
+  error: unknown,
+  now: Date,
+): Promise<number> {
+  const result = await getDb().copyJob.updateMany({
+    where: { taskId },
+    data: { status: "failed", error: toJson(error), finishedAt: now },
+  });
+  return result.count;
+}
+
+/** 进程重启时把残留的 `running` 改判为失败：内存里的循环已经没了，界面不能一直等。 */
+export async function failInterruptedCopyJobs(error: unknown, now: Date): Promise<number> {
+  const result = await getDb().copyJob.updateMany({
+    where: { status: "running" },
+    data: { status: "failed", error: toJson(error), finishedAt: now },
+  });
+  return result.count;
 }
