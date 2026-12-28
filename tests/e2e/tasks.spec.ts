@@ -1,0 +1,256 @@
+import path from "node:path";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import pg from "pg";
+import { loginInBrowser } from "./support/auth";
+
+/**
+ * 任务列表与五步向导前两步（MKACG-1070 AC-1、AC-2）。
+ *
+ * 本文件锁两件事：
+ * 1. 从 `/tasks` 顶栏主操作进向导，选用途与素材、确认参数后生成草稿任务，
+ *    任务出现在列表里且状态是草稿——这是「用途 → 素材 → 参数」这条录入链路的端到端证据。
+ * 2. 素材组合按用途判定：贴图合成要图案源图 + 场景底图，白底处理要白底底图，
+ *    四方连续与生成场景要图案源图；配不齐时「下一步」禁用并写明缺哪一格。
+ *
+ * 素材用真实字节走上传接口（`POST /api/assets`，素材库节点提供）：任务卡的缩略图要真的
+ * 能取到图，往库里插一行没有文件的行会让这条链路看起来通、实际全是空框。
+ * 截图落在 `test-results/shots/` 作为验收证据（任务列表、向导第 1 步、第 2 步）。
+ */
+const shots = path.join("test-results", "shots");
+
+/** 1×1 的 PNG：只要能过魔数判定并渲染成一块颜色即可，用例不比对像素。 */
+const PNG_1X1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+const KIND_LABELS = {
+  motif: "图案源图",
+  scene: "场景底图",
+  white: "白底底图",
+} as const;
+
+type AssetKind = keyof typeof KIND_LABELS;
+
+interface UploadedAsset {
+  id: string;
+  name: string;
+  imageUrl: string;
+}
+
+function connectionString(): string {
+  const value = process.env.DATABASE_URL;
+  if (!value) throw new Error("e2e 需要 DATABASE_URL");
+  return value;
+}
+
+async function withPool<T>(run: (pool: pg.Pool) => Promise<T>): Promise<T> {
+  const pool = new pg.Pool({ connectionString: connectionString() });
+  try {
+    return await run(pool);
+  } finally {
+    await pool.end();
+  }
+}
+
+/** 上传一张真图当素材，返回它的名字与读图地址（任务卡缩略图用的就是后者）。 */
+async function uploadAsset(
+  request: APIRequestContext,
+  suffix: string,
+  kind: AssetKind,
+): Promise<UploadedAsset> {
+  const name = `${KIND_LABELS[kind]} ${suffix}`;
+  const response = await request.post("/api/assets", {
+    multipart: {
+      file: { name: `${suffix}-${kind}.png`, mimeType: "image/png", buffer: PNG_1X1 },
+      name,
+      kind,
+    },
+  });
+  expect(response.status(), `上传${KIND_LABELS[kind]}素材应成功`).toBe(201);
+
+  const body = (await response.json()) as { data: { asset: UploadedAsset } };
+  return body.data.asset;
+}
+
+/** 任务标题里带着素材名，所以按后缀就能把用例自己造的任务清干净；素材连同文件走接口删。 */
+async function dropData(
+  request: APIRequestContext,
+  suffix: string,
+  assets: readonly UploadedAsset[],
+): Promise<void> {
+  await withPool(async (pool) => {
+    // task_asset 随任务级联删除，删除任务后才能删素材（Restrict）。
+    await pool.query(`DELETE FROM "task" WHERE "title" LIKE $1`, [`%${suffix}%`]);
+  });
+  for (const asset of assets) {
+    const response = await request.delete(`/api/assets/${asset.id}`);
+    expect([200, 404], `清理素材 ${asset.name}`).toContain(response.status());
+  }
+}
+
+async function choosePurpose(page: Page, label: string): Promise<void> {
+  await page.getByRole("button", { name: label }).click();
+  await expect(page.getByRole("button", { name: label })).toHaveAttribute("aria-pressed", "true");
+}
+
+async function pickAsset(page: Page, name: string): Promise<void> {
+  await page.getByRole("button", { name }).click();
+  await expect(page.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+}
+
+test.beforeEach(async ({ page }) => {
+  await loginInBrowser(page);
+});
+
+test("AC-1 从任务列表进向导，选素材与参数后生成草稿任务并出现在列表", async ({ page }) => {
+  const suffix = `AC1-${Date.now()}`;
+  const uploaded: UploadedAsset[] = [];
+
+  try {
+    const motif = await uploadAsset(page.request, suffix, "motif");
+    const scene = await uploadAsset(page.request, suffix, "scene");
+    uploaded.push(motif, scene);
+    const title = `贴图合成 · ${motif.name}`;
+
+    await page.goto("/tasks");
+    await page.getByTestId("topbar-main-action").click();
+    await expect(page).toHaveURL("/tasks/new");
+
+    // 第 1 步：步骤条五项，用途四选一，贴图合成要两格素材。
+    const steps = page.getByRole("list", { name: "五步流程" });
+    await expect(steps).toContainText("素材与用途");
+    await expect(steps).toContainText("确认参数");
+    await expect(steps).toContainText("执行");
+    await expect(steps).toContainText("校验与评审");
+    await expect(steps).toContainText("输出与交付");
+    await choosePurpose(page, "贴图合成");
+
+    // 规则提示条按设置页打开的通用规则拼装，不是写死的一句话：
+    // 只断言行首与其中一条规则名，设置页文案调整时用例不该跟着红。
+    const ruleNote = page.getByText(/^已按通用规则：/);
+    await expect(ruleNote).toBeVisible();
+    await expect(ruleNote).toContainText("四方连续要求");
+    await pickAsset(page, motif.name);
+    await pickAsset(page, scene.name);
+    await page.screenshot({ path: path.join(shots, "tasks-wizard-step-1.png"), fullPage: true });
+
+    await page.getByTestId("wizard-next").click();
+
+    // 第 2 步：参数按设置页默认值预填，右侧摘要逐项列出用途、比例尺寸、材质与素材。
+    const summary = page.getByText("任务摘要");
+    await expect(summary).toBeVisible();
+    await expect(page.getByRole("button", { name: "4:3" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "TPU" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "8K" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText("贴图合成", { exact: true })).toBeVisible();
+    await expect(page.getByText(`${motif.name} + ${scene.name}`)).toBeVisible();
+    await page.screenshot({ path: path.join(shots, "tasks-wizard-step-2.png"), fullPage: true });
+
+    await page.getByTestId("wizard-submit").click();
+
+    // 第 3 步挂载点：任务已建，执行归执行节点，这里不放假进度。
+    await expect(page).toHaveURL(/\/tasks\/new\?task=/);
+    const created = page.getByTestId("task-created");
+    await expect(created).toContainText(title);
+    await expect(created).toContainText("草稿");
+    await expect(created).toContainText("任务已创建，执行还没开始。");
+
+    // 列表出现该任务，状态是草稿。
+    await page.goto("/tasks");
+    const card = page.getByRole("listitem").filter({ hasText: title });
+    await expect(card).toHaveCount(1);
+    await expect(card).toContainText("草稿");
+    await expect(card).toContainText("贴图合成");
+    await expect(card).toContainText("4:3 · TPU · 8K");
+    // 计数行与列表同源：数出来的卡片数要和文案一致（别的用例可能留下任务，不写死 1 条）。
+    const listed = await page.getByTestId("task-list").getByRole("listitem").count();
+    await expect(page.getByTestId("task-count")).toHaveText(`${listed} 个任务`);
+
+    // 任务卡缩略图：地址由素材模块给（`/api/files/assets/<id>`），拿卡片上真正渲染的那一条
+    // 去请求，必须 200 且是图片 —— 地址拼错时列表看起来正常、实际全是空框。
+    const thumbStyle = (await card.getByTestId("task-thumb").getAttribute("style")) ?? "";
+    const thumbnailUrl = /\/api\/files\/assets\/[^"')]+/.exec(thumbStyle)?.[0];
+    expect(thumbnailUrl, "任务卡应带上缩略图地址").toBeTruthy();
+    const thumbnail = await page.request.get(thumbnailUrl!);
+    expect(thumbnail.status()).toBe(200);
+    expect(thumbnail.headers()["content-type"]).toMatch(/^image\//);
+
+    await page.screenshot({ path: path.join(shots, "tasks-list.png"), fullPage: true });
+
+    // 状态 chip 与搜索都作用在同一个列表上。
+    await page.getByRole("link", { name: "草稿" }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: title })).toHaveCount(1);
+    await page.getByRole("link", { name: "已完成" }).click();
+    await expect(page.getByText("没有匹配的任务")).toBeVisible();
+    await page.getByRole("link", { name: "全部" }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: title })).toHaveCount(1);
+
+    await page.getByLabel("搜索任务").fill(suffix);
+    await page.getByLabel("搜索任务").press("Enter");
+    await expect(page.getByRole("listitem").filter({ hasText: title })).toHaveCount(1);
+    await page.getByLabel("搜索任务").fill("没有这个任务");
+    await page.getByLabel("搜索任务").press("Enter");
+    await expect(page.getByText("没有匹配的任务")).toBeVisible();
+  } finally {
+    await dropData(page.request, suffix, uploaded);
+  }
+});
+
+test("AC-2 素材槽位按用途判定，配不齐时下一步禁用并写明缺哪一格", async ({ page }) => {
+  const suffix = `AC2-${Date.now()}`;
+  const uploaded: UploadedAsset[] = [];
+
+  try {
+    const motif = await uploadAsset(page.request, suffix, "motif");
+    const scene = await uploadAsset(page.request, suffix, "scene");
+    const white = await uploadAsset(page.request, suffix, "white");
+    uploaded.push(motif, scene, white);
+
+    await page.goto("/tasks/new");
+    const next = page.getByTestId("wizard-next");
+
+    // 没选用途时没有任何槽位，也就无从配齐。
+    await expect(next).toBeDisabled();
+    await expect(page.getByText("先选一个用途", { exact: true })).toBeVisible();
+
+    // 贴图合成 = 图案源图 + 场景底图：只配图案源图时禁用，补上场景底图才可用。
+    await choosePurpose(page, "贴图合成");
+    await pickAsset(page, motif.name);
+    await expect(next).toBeDisabled();
+    await expect(page.getByText("还缺场景底图")).toBeVisible();
+    await pickAsset(page, scene.name);
+    await expect(next).toBeEnabled();
+
+    // 白底处理 = 白底底图：换用途后上一用途的槽位不再算数。
+    await choosePurpose(page, "白底处理");
+    await expect(next).toBeDisabled();
+    await expect(page.getByText("还缺白底底图")).toBeVisible();
+    await expect(page.getByText("选择图案源图")).toHaveCount(0);
+    await pickAsset(page, white.name);
+    await expect(next).toBeEnabled();
+
+    // 四方连续 = 图案源图：只要一格，没有场景底图这一格。
+    await choosePurpose(page, "四方连续");
+    await expect(next).toBeDisabled();
+    await expect(page.getByText("还缺图案源图")).toBeVisible();
+    await expect(page.getByText("选择场景底图")).toHaveCount(0);
+    await pickAsset(page, motif.name);
+    await expect(next).toBeEnabled();
+
+    // 生成场景 = 图案源图，第 2 步才有场景风格。
+    await choosePurpose(page, "生成场景");
+    await pickAsset(page, motif.name);
+    await page.getByTestId("wizard-next").click();
+    await expect(page.getByRole("button", { name: "奶油原木" })).toBeVisible();
+
+    // 白底处理没有场景风格这一项。
+    await page.getByRole("button", { name: "上一步" }).click();
+    await choosePurpose(page, "白底处理");
+    await pickAsset(page, white.name);
+    await page.getByTestId("wizard-next").click();
+    await expect(page.getByRole("button", { name: "奶油原木" })).toHaveCount(0);
+  } finally {
+    await dropData(page.request, suffix, uploaded);
+  }
+});

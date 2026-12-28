@@ -6,7 +6,7 @@
  * 新增一条只改这一处，不在组件里写死（AGENTS.md 硬性规则 1）。
  */
 import { z } from "zod";
-import { TASK_PURPOSE_LABELS, type TaskPurpose } from "@/modules/task/schema";
+import { TASK_PURPOSE_LABELS, type TaskPurpose } from "@/modules/task/purposes";
 
 export const ASSET_KINDS = ["motif", "scene", "white"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];

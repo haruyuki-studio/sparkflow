@@ -10,6 +10,7 @@ import { useState } from "react";
 
 import { fetchJson } from "@/components/api";
 import { Panel } from "@/components/ui/Panel";
+import { Switch } from "@/components/ui/Switch";
 import { INPUT_CLASS, buttonClass, noticeClass } from "@/components/ui/styles";
 import type { SettingView } from "@/modules/setting/view";
 
@@ -120,41 +121,3 @@ export function SettingSection({ initialSettings }: SettingSectionProps) {
   );
 }
 
-function Switch({
-  checked,
-  disabled,
-  label,
-  onChange,
-}: {
-  checked: boolean;
-  disabled: boolean;
-  label: string;
-  onChange: (next: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={[
-        "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
-        checked ? "bg-accent-strong" : "bg-line-strong",
-        disabled ? "opacity-50" : "",
-      ]
-        .join(" ")
-        .trim()}
-    >
-      <span
-        className={[
-          "inline-block h-5 w-5 rounded-full bg-panel transition-transform",
-          checked ? "translate-x-5" : "translate-x-0.5",
-        ]
-          .join(" ")
-          .trim()}
-      />
-    </button>
-  );
-}

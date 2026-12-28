@@ -1,0 +1,283 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+import { fetchJson } from "@/components/api";
+import { Panel } from "@/components/ui/Panel";
+import { Pill } from "@/components/ui/Pill";
+import { Icon } from "@/components/ui/icons";
+import { HINT_CLASS, buttonClass, noticeClass } from "@/components/ui/styles";
+import {
+  TASK_PARAM_DEFAULTS,
+  TASK_SCENE_STYLES,
+  TASK_SCENE_STYLE_PURPOSES,
+  TASK_STEPS,
+  type TaskAssetRole,
+  type TaskMaterial,
+  type TaskOutputSize,
+  type TaskPurpose,
+  type TaskRatio,
+  type TaskSceneStyle,
+} from "@/modules/task/schema";
+import { missingSlots, requiredSlots, slotLabel } from "@/modules/task/slots";
+import { buildTaskSummaryRows, type TaskSummaryRow } from "@/modules/task/summary";
+import type { TaskView } from "@/modules/task/service";
+
+import { WizardParamsStep } from "./wizard-params-step";
+import { WizardPurposeStep } from "./wizard-purpose-step";
+import type { WizardAsset, WizardDefaults, WizardRule } from "./wizard-types";
+
+/**
+ * 新建任务向导（`docs/design/workbench.md` §7.5，`docs/prd/03-tasks.md` MUST 1–5）。
+ *
+ * 五步流程里本节点只做前两步：素材与用途、确认参数。第 3 步「执行」的界面归执行节点，
+ * 这里只留挂载点；创建成功后地址变成 `?task=<id>`，页面按这个参数渲染已建任务的摘要。
+ *
+ * 状态只存在这一处：步骤、用途、槽位、五项参数。参数在第 2 步一次提交，
+ * 提交后不再有改参数的入口（MUST 4），所以没有「保存草稿」这类中间态。
+ */
+export interface TaskWizardProps {
+  assets: WizardAsset[];
+  defaults: WizardDefaults;
+  rules: WizardRule[];
+  initialPurpose?: TaskPurpose;
+  initialAssetId?: string;
+  /** 已创建的任务：有它就渲染第 3 步，不再渲染表单。 */
+  task?: TaskView | null;
+}
+
+export function TaskWizard(props: TaskWizardProps) {
+  if (props.task) return <TaskCreated task={props.task} />;
+  return <TaskDraftWizard {...props} />;
+}
+
+function StepBar({ current }: { current: number }) {
+  return (
+    <ol className="flex flex-wrap items-center gap-x-3 gap-y-2" aria-label="五步流程">
+      {TASK_STEPS.map((label, index) => {
+        const done = index < current;
+        const active = index === current;
+        return (
+          <li
+            key={label}
+            aria-current={active ? "step" : undefined}
+            className="flex items-center gap-2"
+          >
+            <span
+              aria-hidden="true"
+              className={[
+                "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-badge font-semibold",
+                active
+                  ? "bg-accent-strong text-on-inverse"
+                  : done
+                    ? "bg-positive-soft text-positive"
+                    : "border border-line-strong bg-panel text-ink-tertiary",
+              ].join(" ")}
+            >
+              {done ? <Icon name="check" className="h-3 w-3" /> : index + 1}
+            </span>
+            <span className={active ? "text-label font-semibold text-ink" : "text-label text-ink-tertiary"}>
+              {label}
+            </span>
+            {index < TASK_STEPS.length - 1 ? (
+              <span aria-hidden="true" className="text-caption text-ink-tertiary">
+                ·
+              </span>
+            ) : null}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function TaskDraftWizard({
+  assets,
+  defaults,
+  rules,
+  initialPurpose,
+  initialAssetId,
+}: TaskWizardProps) {
+  const router = useRouter();
+  const [step, setStep] = useState<1 | 2>(1);
+  const [purpose, setPurpose] = useState<TaskPurpose | null>(initialPurpose ?? null);
+  const [slots, setSlots] = useState<Partial<Record<TaskAssetRole, string>>>(() => {
+    if (!initialPurpose || !initialAssetId) return {};
+    const asset = assets.find((item) => item.id === initialAssetId);
+    if (!asset || !requiredSlots(initialPurpose).includes(asset.kind)) return {};
+    return { [asset.kind]: asset.id };
+  });
+  const [ratio, setRatio] = useState<TaskRatio>(defaults.ratio);
+  const [material, setMaterial] = useState<TaskMaterial>(defaults.material);
+  const [outputSize, setOutputSize] = useState<TaskOutputSize>(defaults.outputSize);
+  const [sceneStyle, setSceneStyle] = useState<TaskSceneStyle>(TASK_SCENE_STYLES[0]);
+  const [unifyLight, setUnifyLight] = useState<boolean>(TASK_PARAM_DEFAULTS.unifyLight);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const missing = purpose ? missingSlots(purpose, Object.keys(slots) as TaskAssetRole[]) : [];
+  const ready = purpose !== null && missing.length === 0;
+  const blockedReason = purpose
+    ? `还缺${missing.map(slotLabel).join("与")}`
+    : "先选一个用途";
+
+  function choosePurpose(next: TaskPurpose) {
+    setPurpose(next);
+    // 换用途时只保留新用途要的槽位：留着别的格会让人以为已经配齐。
+    setSlots((current) => {
+      const kept: Partial<Record<TaskAssetRole, string>> = {};
+      for (const role of requiredSlots(next)) {
+        const assetId = current[role];
+        if (assetId) kept[role] = assetId;
+      }
+      return kept;
+    });
+    setError(null);
+  }
+
+  async function submit() {
+    if (!purpose) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const refs = requiredSlots(purpose).flatMap((role) => {
+        const assetId = slots[role];
+        return assetId ? [{ role, assetId }] : [];
+      });
+      const data = await fetchJson<{ task: TaskView }>("/api/tasks", {
+        method: "POST",
+        body: JSON.stringify({
+          purpose,
+          assetIds: refs,
+          ratio,
+          material,
+          outputSize,
+          ...(TASK_SCENE_STYLE_PURPOSES.includes(purpose) ? { sceneStyle } : {}),
+          unifyLight,
+        }),
+      });
+      router.replace(`/tasks/new?task=${data.task.id}`);
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "创建任务失败");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6" data-testid="task-wizard">
+      <StepBar current={step - 1} />
+
+      {error ? <p className={noticeClass("danger")}>{error}</p> : null}
+
+      {step === 1 || !purpose ? (
+        <WizardPurposeStep
+          assets={assets}
+          rules={rules}
+          purpose={purpose}
+          slots={slots}
+          onChoosePurpose={choosePurpose}
+          onPick={(role, assetId) => setSlots((current) => ({ ...current, [role]: assetId }))}
+        />
+      ) : (
+        <WizardParamsStep
+          purpose={purpose}
+          assets={assets}
+          slots={slots}
+          ratio={ratio}
+          material={material}
+          outputSize={outputSize}
+          sceneStyle={sceneStyle}
+          unifyLight={unifyLight}
+          onRatio={setRatio}
+          onMaterial={setMaterial}
+          onOutputSize={setOutputSize}
+          onSceneStyle={setSceneStyle}
+          onUnifyLight={setUnifyLight}
+        />
+      )}
+
+      <div className="flex flex-col gap-2 min-[720px]:flex-row min-[720px]:items-start min-[720px]:justify-between">
+        {step === 1 ? (
+          <Link href="/tasks" className={buttonClass({ variant: "secondary" })}>
+            取消
+          </Link>
+        ) : (
+          <button
+            type="button"
+            className={buttonClass({ variant: "secondary" })}
+            onClick={() => setStep(1)}
+          >
+            <Icon name="back" className="h-4 w-4" />
+            上一步
+          </button>
+        )}
+
+        <div className="flex flex-col gap-1 min-[720px]:items-end">
+          {step === 1 ? (
+            <button
+              type="button"
+              className={buttonClass({ variant: "primary" })}
+              disabled={!ready}
+              onClick={() => setStep(2)}
+              data-testid="wizard-next"
+            >
+              下一步
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={buttonClass({ variant: "primary" })}
+              disabled={submitting}
+              onClick={submit}
+              data-testid="wizard-submit"
+            >
+              <Icon name="play" className="h-4 w-4" />
+              {submitting ? "正在创建…" : "开始执行"}
+            </button>
+          )}
+          {step === 1 && !ready ? <p className={HINT_CLASS}>{blockedReason}</p> : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 已建任务：第 3 步的挂载点，执行界面由执行节点接管。 */
+function TaskCreated({ task }: { task: TaskView }) {
+  const rows: TaskSummaryRow[] = buildTaskSummaryRows({
+    purpose: task.purpose as TaskPurpose,
+    ratio: task.ratio ?? "—",
+    outputSize: task.outputSize ?? "—",
+    material: task.material ?? "—",
+    sceneStyle: task.sceneStyle,
+    assets: task.assets.map(({ role, name }) => ({ role, name })),
+  });
+
+  return (
+    <div className="space-y-6" data-testid="task-created">
+      <StepBar current={2} />
+
+      <Panel title="任务摘要" actions={<Pill tone="draft">{task.statusLabel}</Pill>}>
+        <div className="space-y-3">
+          <p className="text-label font-semibold text-ink">{task.title}</p>
+          <dl className="space-y-2">
+            {rows.map((row) => (
+              <div key={row.label} className="flex items-start justify-between gap-3">
+                <dt className="text-caption text-ink-tertiary">{row.label}</dt>
+                <dd className="text-right text-label text-ink">{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className={noticeClass("warning")}>任务已创建，执行还没开始。</p>
+          {/* TODO(MKACG-1071): 换成 <RunStep taskId={task.id} />，由执行节点渲染进度与自检结果。 */}
+          <Link href="/tasks" className={buttonClass({ variant: "secondary", size: "sm" })}>
+            返回任务列表
+          </Link>
+        </div>
+      </Panel>
+    </div>
+  );
+}

@@ -1,33 +1,129 @@
 /**
- * 任务的写入参数（docs/prd/00-overview.md 第 7 节 `task`）。
+ * 任务的登记表与写入参数（docs/prd/00-overview.md 第 2、3、7 节、docs/prd/03-tasks.md）。
  *
- * 用途四选一，其余参数按用途取用：贴图合成要比例与材质，白底处理要输出尺寸，
- * 四方连续要接缝判定，场景生成要场景风格与统一光影。
+ * 一个任务 = 一个用途 + 一组素材槽位 + 一份参数 + 一条状态。用途、参数取值、槽位需求、
+ * 五步名称与状态文案都登记在这里：向导、列表与任务详情读同一份，新增一项只改这一处。
  */
 import { z } from "zod";
+import { ASSET_KINDS, type AssetKind } from "@/modules/asset/schema";
+import {
+  TASK_PURPOSES,
+  TASK_PURPOSE_DESCRIPTIONS,
+  TASK_PURPOSE_LABELS,
+  TASK_PURPOSE_TAGS,
+  type TaskPurpose,
+} from "./purposes";
 
-export const TASK_PURPOSES = ["compose", "white", "seamless", "scene"] as const;
-export type TaskPurpose = (typeof TASK_PURPOSES)[number];
+// 用途词汇住在 `./purposes.ts`（它是一个不引其它模块的叶子），这里连同类型一起转出去，
+// 页面、路由与测试继续从 `@/modules/task/schema` 取同一份。
+export { TASK_PURPOSES, TASK_PURPOSE_DESCRIPTIONS, TASK_PURPOSE_LABELS, TASK_PURPOSE_TAGS };
+export type { TaskPurpose };
 
-export const TASK_PURPOSE_LABELS: Record<TaskPurpose, string> = {
-  compose: "贴图合成",
-  white: "白底处理",
-  seamless: "四方连续",
-  scene: "生成场景",
-};
+/**
+ * 五步流程的名称与顺序（docs/prd/00-overview.md 第 3 节）。
+ *
+ * MUST：向导步骤条、任务详情与总览逐字一致，顺序不能跳步。
+ */
+export const TASK_STEPS = ["素材与用途", "确认参数", "执行", "校验与评审", "输出与交付"] as const;
+export type TaskStep = (typeof TASK_STEPS)[number];
 
 /** 任务状态只由执行结果派生，不由界面直接改（docs/prd/00-overview.md 第 7 节）。 */
 export const TASK_STATUSES = ["draft", "running", "review", "done", "failed"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
-export const createTaskSchema = z.object({
-  title: z.string().trim().min(1, "请填写任务名称").max(120, "任务名称过长"),
-  purpose: z.enum(TASK_PURPOSES),
-  ratio: z.string().trim().max(16).optional(),
-  material: z.string().trim().max(64).optional(),
-  outputSize: z.string().trim().max(32).optional(),
-  sceneStyle: z.string().trim().max(64).optional(),
-  unifyLight: z.boolean().optional(),
+export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
+  draft: "草稿",
+  running: "进行中",
+  review: "待校验",
+  done: "已完成",
+  failed: "失败",
+};
+
+/** 任务列表的状态筛选（docs/prd/03-tasks.md：全部 / 待校验 / 进行中 / 草稿 / 已完成）。 */
+export const TASK_STATUS_FILTERS = [
+  { value: "", label: "全部" },
+  { value: "review", label: TASK_STATUS_LABELS.review },
+  { value: "running", label: TASK_STATUS_LABELS.running },
+  { value: "draft", label: TASK_STATUS_LABELS.draft },
+  { value: "done", label: TASK_STATUS_LABELS.done },
+] as const;
+
+export const TASK_RATIOS = ["4:3", "3:4", "1:1"] as const;
+export type TaskRatio = (typeof TASK_RATIOS)[number];
+
+export const TASK_MATERIALS = ["TPU", "复合布", "仿布", "棉麻"] as const;
+export type TaskMaterial = (typeof TASK_MATERIALS)[number];
+
+export const TASK_OUTPUT_SIZES = ["8K", "4K", "2K"] as const;
+export type TaskOutputSize = (typeof TASK_OUTPUT_SIZES)[number];
+
+export const TASK_SCENE_STYLES = ["奶油原木", "ins 简约", "复古法式", "原木日式"] as const;
+export type TaskSceneStyle = (typeof TASK_SCENE_STYLES)[number];
+
+/** 场景风格只有贴图合成与生成场景才有（docs/design/workbench.md §7.5 第 2 步）。 */
+export const TASK_SCENE_STYLE_PURPOSES: readonly TaskPurpose[] = ["compose", "scene"];
+
+/** 素材槽位与素材类型同名：`task_asset.role` 必须与 `asset.kind` 一致。 */
+export const TASK_ASSET_ROLES = ASSET_KINDS;
+export type TaskAssetRole = AssetKind;
+
+/** 每个用途需要哪几个槽位（docs/prd/00-overview.md 第 2 节素材组合）。 */
+export const TASK_PURPOSE_SLOTS: Record<TaskPurpose, readonly TaskAssetRole[]> = {
+  compose: ["motif", "scene"],
+  white: ["white"],
+  seamless: ["motif"],
+  scene: ["motif"],
+};
+
+/** 参数默认值（docs/design/workbench.md §8.7；设置页可改，新建任务时预填）。 */
+export const TASK_PARAM_DEFAULTS = {
+  ratio: "4:3",
+  material: "TPU",
+  outputSize: "8K",
+  unifyLight: true,
+} as const satisfies {
+  ratio: TaskRatio;
+  material: TaskMaterial;
+  outputSize: TaskOutputSize;
+  unifyLight: boolean;
+};
+
+export const taskAssetRefSchema = z.object({
+  role: z.enum(TASK_ASSET_ROLES, "槽位只能是图案源图、场景底图或白底底图"),
+  assetId: z.string().trim().min(1, "素材 id 不能为空"),
 });
 
+/**
+ * 新建任务（POST /api/tasks）的请求体，与 docs/prd/03-tasks.md 的接口约定一致。
+ *
+ * 标题不由客户端传：它从用途与主素材名派生（`./draft.ts`），避免同一件事有两个来源。
+ */
+export const createTaskSchema = z
+  .object({
+    purpose: z.enum(TASK_PURPOSES, "用途只能是贴图合成、白底处理、四方连续或生成场景"),
+    assetIds: z.array(taskAssetRefSchema).min(1, "至少选一张素材"),
+    ratio: z.enum(TASK_RATIOS, "比例只能是 4:3、3:4 或 1:1"),
+    material: z.enum(TASK_MATERIALS, "材质质感只能是 TPU、复合布、仿布或棉麻"),
+    outputSize: z.enum(TASK_OUTPUT_SIZES, "输出尺寸只能是 8K、4K 或 2K"),
+    sceneStyle: z.enum(TASK_SCENE_STYLES, "场景风格不在可选范围内").optional(),
+    unifyLight: z.boolean().default(TASK_PARAM_DEFAULTS.unifyLight),
+  })
+  .superRefine((input, ctx) => {
+    if (input.sceneStyle && !TASK_SCENE_STYLE_PURPOSES.includes(input.purpose)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["sceneStyle"],
+        message: "这个用途没有场景风格参数",
+      });
+    }
+  });
+
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
+
+/** GET /api/tasks 的查询参数：搜索词与状态可叠加（docs/prd/03-tasks.md AC-03-8）。 */
+export const listTasksQuerySchema = z.object({
+  q: z.string().trim().max(120).optional(),
+  status: z.enum(TASK_STATUSES).optional(),
+});
+
+export type ListTasksQuery = z.infer<typeof listTasksQuerySchema>;
