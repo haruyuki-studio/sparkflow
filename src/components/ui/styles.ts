@@ -6,28 +6,32 @@
  * 漏了哪一态一眼能看出来，也让 `text-*` / `bg-*` 只出现设计变量（AC-D-1、AC-D-7）。
  * 焦点环不在这里：`globals.css` 的 `:focus-visible` 一条规则覆盖所有可聚焦元素（AC-D-5）。
  */
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "warning";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "md" | "sm";
 
 /** 所有按钮共用的一层：布局、字重、过渡与禁用态。 */
 const BUTTON_BASE =
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45";
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  /* 主操作：深色实心，对比度最高，一屏只放一个。 */
-  primary: "bg-ink text-on-inverse hover:bg-ink-secondary",
+  /* 主操作：实心 accent-strong + 白字 + 投影，一屏只放一个（workbench.md §6.2）。 */
+  primary:
+    "bg-accent-strong text-on-inverse shadow-primary hover:bg-accent-deep active:translate-y-px",
   /* 次操作：白底描边。 */
   secondary: "border border-control-border bg-panel text-ink hover:bg-soft",
   /* 第三级：无边框，放在卡片角上或用图标时用。 */
   ghost: "text-ink-secondary hover:bg-soft hover:text-ink",
-  danger: "bg-danger text-on-inverse hover:bg-danger-strong",
-  warning: "bg-warning text-on-inverse hover:bg-warning-strong",
+  /* 破坏性操作：白底 + 危险色描边与文字，不用实心强调底（§3.6）。 */
+  danger: "border border-danger/35 bg-panel text-danger hover:bg-danger-soft",
 };
 
-/** 高度：36 / 28。都用 min-h，字号变大时按钮跟着长高，不被裁切。 */
+/**
+ * 高度与圆角：md 44 / 40（≥720 收窄到 38 / 34）配 `--radius-md`，sm 用 `--radius-sm`。
+ * 两档圆角不同是规范要求（workbench.md §6.2「r-md（sm 用 r-sm）」），不写在共用层。
+ */
 const BUTTON_SIZES: Record<ButtonSize, string> = {
-  md: "min-h-9 px-3.5 py-1.5 text-body",
-  sm: "min-h-7 px-2.5 py-1 text-footnote",
+  md: "min-h-11 rounded-md px-3.5 py-1.5 text-label sm:min-h-[38px]",
+  sm: "min-h-10 rounded-sm px-2.5 py-1 text-label sm:min-h-[34px]",
 };
 
 export interface ButtonClassOptions {
@@ -53,14 +57,14 @@ export function buttonClass({
  * 表单错误提示统一用 `ErrorState`，不在输入框上另造一套红框。
  */
 const CONTROL_BASE =
-  "w-full rounded-md border border-control-border bg-panel px-3 text-body text-ink transition-colors placeholder:text-ink-tertiary hover:border-ink-tertiary disabled:cursor-not-allowed disabled:bg-soft disabled:text-ink-tertiary";
+  "w-full rounded-md border border-control-border bg-panel px-3 text-control text-ink transition-colors placeholder:text-ink-tertiary hover:border-ink-tertiary disabled:cursor-not-allowed disabled:bg-soft disabled:text-ink-tertiary";
 
-export const INPUT_CLASS = `${CONTROL_BASE} min-h-9 py-1.5`;
+export const INPUT_CLASS = `${CONTROL_BASE} min-h-11 py-1.5 sm:min-h-[38px]`;
 export const TEXTAREA_CLASS = `${CONTROL_BASE} py-2`;
-/** 原生下拉：右侧留出浏览器箭头的空间。 */
-export const SELECT_CLASS = `${CONTROL_BASE} min-h-9 py-1.5 pr-8`;
+/** 原生下拉：右侧留出浏览器箭头的空间（`pr-8`）。 */
+export const SELECT_CLASS = `${CONTROL_BASE} min-h-11 py-1.5 pr-8 sm:min-h-[38px]`;
 /** 勾选框 / 单选框：尺寸固定，选中色走 `accent-ink`，焦点环同样可见。 */
-export const CHECKBOX_CLASS = "h-4 w-4 shrink-0 rounded-sm accent-ink";
+export const CHECKBOX_CLASS = "h-4 w-4 shrink-0 rounded-xs accent-ink";
 
 /** 字段容器与标签：标签在上，提示在下，间距固定 6px。 */
 export const FIELD_CLASS = "block space-y-1.5";
@@ -100,7 +104,7 @@ const DIALOG_WIDTHS: Record<DialogWidth, string> = {
 export function dialogClass(options: { width?: DialogWidth; className?: string } = {}): string {
   const { width = "lg", className } = options;
   return [
-    "w-full space-y-4 rounded-lg bg-panel p-5 shadow-panel sm:p-6",
+    "w-full space-y-4 rounded-xl bg-panel p-5 shadow-pop sm:p-6",
     DIALOG_WIDTHS[width],
     className ?? "",
   ]

@@ -1,73 +1,88 @@
 @import "tailwindcss";
 
 /*
- * 设计变量的唯一来源（ADR 0007「界面按 Apple HIG 重做，保留现有骨架」）。
+ * 设计变量的唯一来源：`docs/design/workbench.md` §3–§6 落地，对照表见 `docs/design/tokens.md`。
  *
  * 规则：
- * 1. 颜色、字号、圆角、阴影的字面值只写在这个文件里；页面与组件一律用 @theme 映射出的 class
- *    （`bg-panel`、`text-ink`、`border-line`、`bg-soft`、`text-accent`…）。
+ * 1. 颜色、字号、圆角、阴影、动效的字面值只写在这个文件里；页面与组件一律用 @theme 映射出的 class
+ *    （`bg-panel`、`text-ink`、`border-line`、`bg-soft`、`text-accent-strong`…）。
  * 2. 不使用 Tailwind 默认色阶（`zinc-*` / `gray-*` / `slate-*` / `red-*` / `amber-*` 等）。
- * 3. 变量与用途的对照表在 `docs/design/tokens.md`，两处必须一一对应（AC-D-2）。
+ * 3. 全站只有一个强调色。三套主题只替换 4 个强调变量与「进行中」状态色一对（`workbench.md` §3.5），
+ *    中性、文字、语义色与其余状态色不随主题变化。
  */
 :root {
-  /* 单一浅色主题（AC-14-11.2）：没有深色主题，也没有主题切换控件；html 不写 data-theme。 */
   color-scheme: light;
 
-  /* 表面：页面底色、卡片、次级填充、分隔线与控件边框 */
-  --bg: #f6f7f9;
+  /* 中性（§3.1）：纸白底色，层次靠留白、字号与边框表达 */
+  --bg: #f3f3f1;
   --panel: #ffffff;
-  --soft: #eef0f4;
-  /* 分隔线只用于装饰性分隔（卡片头、表格行），不用于识别控件。 */
-  --line: #e2e5ea;
-  --line-strong: #c9ced6;
-  /* 控件边框要承担「这是一个输入框」的识别，对比度按 ≥3:1 选取（AC-D-6）。 */
-  --control-border: #7f8794;
+  --soft: #ecece9;
+  /* 分隔线只用于装饰性分隔（卡片头、列表项），不承担控件识别。 */
+  --line: #e5e5e1;
+  --line-strong: #cacac4;
+  /* 控件边框要承担「这是一个输入框 / 次按钮」的识别，按 ≥3:1 取值。 */
+  --control-border: #8b8b84;
   /* 弹窗遮罩 */
-  --overlay: rgb(16 18 22 / 45%);
+  --overlay: rgb(15 16 18 / 50%);
 
-  /* 文字：三级层次 */
-  --ink: #16181d;
-  --ink-secondary: #4c525c;
-  --ink-tertiary: #616874;
-
-  /* 强调色：品牌红用于图形与大面积色块；文字与实心按钮用加深的那一档保证 ≥4.5:1 */
-  --accent: #ef4d63;
-  --accent-strong: #c11f3a;
-  /* 深色或高饱和填充上的文字色（实心按钮、侧栏当前项） */
+  /* 文字（§3.2）：三级层次 + 反白色 */
+  --ink: #17181a;
+  --ink-secondary: #3f4145;
+  --ink-tertiary: #63666c;
   --on-inverse: #ffffff;
 
+  /* 强调与语义（§3.3、§3.5 朱砂为默认，html 不写 data-theme） */
+  /* `--accent` 只给图形与色块（对 `--bg` 4.20:1，不承载正文）；承载文字的一律用 `--accent-strong`。 */
+  --accent: #d63a2c;
+  --accent-strong: #b3261e;
+  --accent-deep: #8e1c16;
+  --accent-soft: #fbeeec;
   /* 焦点环：键盘焦点专用，与强调色区分开，避免和「危险」「品牌」混淆 */
-  --focus: #1a6dff;
+  --focus: #1a5fff;
+  --positive: #1a6b3c;
+  --positive-soft: #e8f4ec;
+  --warning: #8a5300;
+  --warning-soft: #fbf0dc;
+  --danger: #b3261e;
+  --danger-soft: #fbeeec;
 
-  /* 语义色：正向 / 警告 / 危险，各自带一个浅色底 */
-  --positive: #15803d;
-  --positive-soft: #dcfce7;
-  --warning: #92400e;
-  --warning-soft: #fef3c7;
-  --warning-strong: #7c2d12;
-  --danger: #b91c1c;
-  --danger-soft: #fee2e2;
-  --danger-strong: #991b1b;
+  /* 状态色四档（§3.4）：草稿 / 进行中 / 待校验 / 已完成；失败直接用 `--danger` / `--danger-soft`。 */
+  --status-draft: #4b5563;
+  --status-draft-soft: #eef0f2;
+  --status-running: #b3261e;
+  --status-running-soft: #fbeeec;
+  --status-review: #8a5300;
+  --status-review-soft: #fbf0dc;
+  --status-done: #1a6b3c;
+  --status-done-soft: #e8f4ec;
+}
 
-  /*
-   * 业务状态色语义固定（docs/prd/09-dashboard.md SHOULD）：待处理=蓝、生成中=强调色、有结果=橙、完成=绿。
-   * 变量名里的 `pending-publish` / `published` 是颜色名，不代表业务状态（MKACG-976 下线了发布功能）。
-   * 取值沿用第一版交付时的色值：生成中当前是紫色 #6d28d9，与 PRD 的「强调色」措辞不一致。
-   * 本节点只做视觉重做、不改需求，这一处偏离交给功能检测判定。
-   */
-  --status-draft: #1d4ed8;
-  --status-draft-soft: #dbeafe;
-  --status-generating: #6d28d9;
-  --status-generating-soft: #ede9fe;
-  --status-pending-publish: #c2410c;
-  --status-pending-publish-soft: #ffedd5;
-  --status-published: var(--positive);
-  --status-published-soft: var(--positive-soft);
+/*
+ * 松墨（§3.5）：纸白 + 松墨绿。只替换 4 个强调变量与「进行中」一对。
+ * 切回朱砂是移除 `data-theme` 属性，不是写 `data-theme="cinnabar"`。
+ */
+:root[data-theme="pine"] {
+  --accent: #2f6b55;
+  --accent-strong: #1e5544;
+  --accent-deep: #164034;
+  --accent-soft: #e8f1ed;
+  --status-running: #1e5544;
+  --status-running-soft: #e8f1ed;
+}
 
+/* 靛青（§3.5）：纸白 + 靛青蓝。替换的变量与松墨同一组。 */
+:root[data-theme="indigo"] {
+  --accent: #3a5fa8;
+  --accent-strong: #2a4a8a;
+  --accent-deep: #1e3566;
+  --accent-soft: #e9eef9;
+  --status-running: #2a4a8a;
+  --status-running-soft: #e9eef9;
 }
 
 @theme inline {
-  /* 颜色 → class：bg-* / text-* / border-* / outline-* / ring-* */
+  /* 颜色 → class：bg-* / text-* / border-* / outline-* / ring-* / accent-*
+     `inline` 是主题切换的前提：工具类里写的是 `var(--accent)`，属性切换时按元素重新取值。 */
   --color-bg: var(--bg);
   --color-panel: var(--panel);
   --color-soft: var(--soft);
@@ -79,56 +94,84 @@
   --color-ink: var(--ink);
   --color-ink-secondary: var(--ink-secondary);
   --color-ink-tertiary: var(--ink-tertiary);
+  --color-on-inverse: var(--on-inverse);
 
   --color-accent: var(--accent);
   --color-accent-strong: var(--accent-strong);
-  --color-on-inverse: var(--on-inverse);
+  --color-accent-deep: var(--accent-deep);
+  --color-accent-soft: var(--accent-soft);
   --color-focus: var(--focus);
 
   --color-positive: var(--positive);
   --color-positive-soft: var(--positive-soft);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
-  --color-warning-strong: var(--warning-strong);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
-  --color-danger-strong: var(--danger-strong);
 
   --color-status-draft: var(--status-draft);
   --color-status-draft-soft: var(--status-draft-soft);
-  --color-status-generating: var(--status-generating);
-  --color-status-generating-soft: var(--status-generating-soft);
-  --color-status-pending-publish: var(--status-pending-publish);
-  --color-status-pending-publish-soft: var(--status-pending-publish-soft);
-  --color-status-published: var(--status-published);
-  --color-status-published-soft: var(--status-published-soft);
+  --color-status-running: var(--status-running);
+  --color-status-running-soft: var(--status-running-soft);
+  --color-status-review: var(--status-review);
+  --color-status-review-soft: var(--status-review-soft);
+  --color-status-done: var(--status-done);
+  --color-status-done-soft: var(--status-done-soft);
 
-
-  /* 字号阶梯：11 / 12 / 13 / 15 / 17 / 22 / 28，行高随字号一起定，页面不再随手写 text-sm */
-  --text-caption: 11px;
-  --text-caption--line-height: 14px;
-  --text-footnote: 12px;
-  --text-footnote--line-height: 16px;
-  --text-body: 13px;
-  --text-body--line-height: 18px;
-  --text-body-lg: 15px;
-  --text-body-lg--line-height: 20px;
-  --text-heading: 17px;
-  --text-heading--line-height: 22px;
+  /* 字号阶梯（§4）：15 档，行高随字号一起定；页面不再写 text-sm / text-2xl 这类默认值。
+     数字一律加 `tabular-nums`，标题由下方 base 层统一 `text-wrap: balance`。 */
+  --text-display: 25px;
+  --text-display--line-height: 1.28;
   --text-title: 22px;
-  --text-title--line-height: 28px;
-  --text-display: 28px;
-  --text-display--line-height: 34px;
+  --text-title--line-height: 1.28;
+  --text-stat: 19px;
+  --text-stat--line-height: 1.2;
+  --text-appbar: 19px;
+  --text-appbar--line-height: 1.3;
+  --text-heading: 17px;
+  --text-heading--line-height: 1.3;
+  --text-section: 15.5px;
+  --text-section--line-height: 1.4;
+  --text-panel-title: 15px;
+  --text-panel-title--line-height: 1.4;
+  --text-body: 14px;
+  --text-body--line-height: 1.65;
+  --text-label: 13.5px;
+  --text-label--line-height: 1.4;
+  --text-control: 13px;
+  --text-control--line-height: 1.4;
+  --text-footnote: 12px;
+  --text-footnote--line-height: 1.55;
+  --text-meta: 11.5px;
+  --text-meta--line-height: 1.5;
+  --text-caption: 11px;
+  --text-caption--line-height: 1.4;
+  --text-tag: 10.5px;
+  --text-tag--line-height: 1.4;
+  --text-badge: 10px;
+  --text-badge--line-height: 1.2;
 
-  /* 圆角：小标签 6、控件 10、卡片 14 */
-  --radius-sm: 6px;
+  /* 圆角（§5.2）：小控件 6、缩略图与小按钮 8、按钮与输入框 10、卡片 14、弹窗 20 */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
   --radius-md: 10px;
   --radius-lg: 14px;
+  --radius-xl: 20px;
 
-  /* 阴影只有一档：卡片与弹窗共用 */
-  --shadow-panel: 0 1px 2px rgb(16 18 22 / 6%), 0 1px 3px rgb(16 18 22 / 4%);
+  /* 阴影（§5.3）：静态一档 + 悬停浮起 + 弹窗 + 主按钮投影 */
+  --shadow-card: 0 1px 2px rgb(20 22 25 / 6%), 0 1px 3px rgb(20 22 25 / 4%);
+  --shadow-lift: 0 2px 6px rgb(20 22 25 / 7%), 0 16px 36px -18px rgb(20 22 25 / 22%);
+  --shadow-pop: 0 28px 70px -22px rgb(15 16 18 / 42%);
+  --shadow-primary: 0 6px 16px -8px color-mix(in srgb, var(--accent-strong) 62%, transparent);
 
-  /* 动效默认值：只做过属性过渡，150ms 收尾（ADR 0007 第 6 条） */
+  /* 动效（§5.4）：颜色 150、阴影与开关 180、弹窗 220、进度条 300、进行中指示点 1.1s 循环 */
+  --duration-fast: 150ms;
+  --duration-lift: 180ms;
+  --duration-pop: 220ms;
+  --duration-bar: 300ms;
+  --duration-pulse: 1100ms;
+
+  /* 默认过渡（§5.4 缓动 `--ease`）：只做过属性过渡，150ms 收尾 */
   --default-transition-duration: 150ms;
   --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
@@ -137,62 +180,38 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family:
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    "Noto Sans CJK SC",
-    "PingFang SC",
-    "Microsoft YaHei",
-    sans-serif;
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.65;
   -webkit-font-smoothing: antialiased;
 }
 
-/*
- * 键盘焦点环（ADR 0007 第 5 条、AC-D-5）：一条全局规则代替每个组件各写一份，
- * 任何可聚焦元素都不会漏。`outline` 不占布局；`offset` 让环落在元素外侧，
- * 整块可点且 `overflow-hidden` 的卡片用 `focus-visible:outline-offset-0` 把环收进内部。
- */
 @layer base {
-  :focus-visible {
-    outline-width: 2px;
-    outline-style: solid;
-    outline-color: var(--focus);
+  /* 标题换行不出孤字（§4）。 */
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  /*
+   * 键盘焦点环（§9.3）：一条全局规则代替每个组件各写一份，任何可聚焦元素都不会漏。
+   * `outline` 不占布局，`offset` 让环落在元素外侧。不用 `outline: none` 抹掉焦点。
+   */
+  :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
 }
 
-/*
- * 「处理中」的扫光（MKACG-974 AC-UI-7、AC-UI-9）：一条半透明亮带从左扫到右。
- * 标题下方的进度条与结果格里「重试中」的格子共用这一条动画，只写一次。
- * 两条用法都只是装饰：`prefers-reduced-motion` 下直接关掉，不影响进度百分比与文字。
- */
-@keyframes sparkflow-sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(100%);
-  }
-}
-
-.shimmer {
-  position: relative;
-  overflow: hidden;
-}
-
-.shimmer::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 55%), transparent);
-  animation: sparkflow-sweep 900ms linear infinite;
-  pointer-events: none;
-}
-
+/* 减少动效（§5.4）：全部 animation / transition 降到 0.01ms，不做位移动画。 */
 @media (prefers-reduced-motion: reduce) {
-  .shimmer::after {
-    animation: none;
-    opacity: 0;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

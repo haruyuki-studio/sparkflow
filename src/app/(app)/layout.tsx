@@ -49,7 +49,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               {SHELL_COPY.brandMark}
             </span>
             <span className="min-w-0">
-              <b className="block text-body-lg font-bold leading-tight text-ink">
+              <b className="block text-panel-title font-bold leading-tight text-ink">
                 {SHELL_COPY.brandName}
               </b>
               <small className="block text-caption font-medium tracking-wide text-ink-tertiary">

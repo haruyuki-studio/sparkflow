@@ -109,7 +109,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               role="status"
               data-testid="toast"
               className={[
-                "pointer-events-auto flex max-w-md items-center gap-3 rounded-md border px-4 py-2 text-body shadow-panel",
+                "pointer-events-auto flex max-w-md items-center gap-3 rounded-md border px-4 py-2 text-body shadow-card",
                 TOAST_TONE_CLASS[item.tone],
               ].join(" ")}
             >

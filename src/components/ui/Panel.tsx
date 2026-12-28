@@ -33,7 +33,7 @@ export function Panel({
   testId,
   children,
 }: PanelProps) {
-  const classes = ["rounded-lg border border-line bg-panel shadow-panel", className ?? ""]
+  const classes = ["rounded-lg border border-line bg-panel shadow-card", className ?? ""]
     .join(" ")
     .trim();
   const hasHeader = Boolean(title || description || actions);
