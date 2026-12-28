@@ -8,11 +8,9 @@
  * `selfcheck` / `seamcheck` 不写 `check_result`、不占五项自检的名额（PRD MUST 9）：
  * 它们是落盘前的预检，只写自己这一段的日志。
  */
-import { readFile } from "node:fs/promises";
 import { StageError } from "@/lib/job-failure";
-import { resolveStoragePath } from "@/lib/storage";
 import { ASSET_KIND_LABELS, type AssetKind } from "@/modules/asset/schema";
-import { getAsset } from "@/modules/asset/service";
+import { getAsset, readAssetFile } from "@/modules/asset/service";
 import { compressForReferenceImage, readImageDimensions } from "@/modules/image-generation/compress";
 import type { GenerateImageInput, ImageGenerator } from "@/modules/image-generation/adapters/types";
 import { resolveImageGenerator } from "@/modules/image-generation/service";
@@ -118,7 +116,7 @@ export function buildStagePrompt(task: PipelineTaskSnapshot, stage: StagePlanEnt
 }
 
 /**
- * 读任务挂的素材：走素材 service 拿 `storageKey`，再按 `UPLOAD_DIR` 解析出磁盘路径读字节。
+ * 读任务挂的素材：走素材 service 的 `readAssetFile` 拿字节（磁盘路径由素材模块自己解析）。
  * 必填的那一份缺失、或者文件解不开，都在这里当场失败并说清缺什么。
  */
 export async function loadTaskAssets(task: PipelineTaskSnapshot): Promise<PipelineAssets> {
@@ -127,7 +125,7 @@ export async function loadTaskAssets(task: PipelineTaskSnapshot): Promise<Pipeli
 
   for (const [role, assetId] of Object.entries(task.assetIds)) {
     const view = await getAsset(assetId);
-    const bytes = await readFile(resolveStoragePath(view.storageKey));
+    const { bytes } = await readAssetFile(assetId);
     const dimensions = await readDimensionsOrFail(bytes, view.name);
     byRole[role] = {
       assetId,

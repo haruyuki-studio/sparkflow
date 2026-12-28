@@ -130,15 +130,16 @@ export function noticeClass(tone: NoticeTone, className?: string): string {
 }
 
 /**
- * 筛选 chip（素材库的类型筛选）：圆角胶囊，选中为实心强调底。
- * 选中态同时写 `aria-pressed`，不靠颜色单独传达（AC-D-6）。
+ * 筛选 chip（`docs/design/workbench.md` §6.2）：高 44、≥720 36；
+ * 选中 = ink 底白字 650，未选中 = 白底 + `line-strong` 描边 + 次级文字。
+ * `aria-pressed` 由调用方给，颜色不是唯一信号（§9.3）。
  */
 export function chipClass(pressed: boolean, className?: string): string {
   return [
-    "inline-flex min-h-10 items-center rounded-full border px-3 text-footnote font-semibold transition-colors",
+    "inline-flex min-h-11 items-center rounded-full px-3 text-label transition-colors min-[720px]:min-h-9",
     pressed
-      ? "border-accent-strong bg-accent-strong text-on-inverse"
-      : "border-control-border bg-panel text-ink-secondary hover:border-ink-tertiary hover:text-ink",
+      ? "bg-ink font-semibold text-on-inverse"
+      : "border border-line-strong bg-panel text-ink-secondary hover:bg-soft hover:text-ink",
     className ?? "",
   ]
     .join(" ")
@@ -152,3 +153,7 @@ export function chipClass(pressed: boolean, className?: string): string {
  */
 export const PAGE_TITLE_CLASS = "text-title font-semibold text-ink";
 export const PAGE_SUBTITLE_CLASS = "text-body text-ink-secondary";
+
+/** 类型标签（§6.2 `.kind-tag`）：20 高胶囊、`--soft` 底、次级文字，只标「这是什么用途」。 */
+export const KIND_TAG_CLASS =
+  "inline-flex min-h-5 items-center rounded-full bg-soft px-2 text-badge font-semibold text-ink-secondary";

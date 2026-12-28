@@ -2,7 +2,7 @@
  * 任务与任务素材的持久化（docs/prd/00-overview.md 第 7 节 `task`、`task_asset`）。
  */
 import { getDb } from "@/lib/db";
-import type { CreateTaskInput } from "./schema";
+import type { TaskDraft } from "./draft";
 
 export interface TaskRecord {
   id: string;
@@ -32,11 +32,30 @@ const TASK_SELECT = {
   updatedAt: true,
 } as const;
 
-export async function listTaskRecords(status?: string): Promise<TaskRecord[]> {
+export interface TaskListFilter {
+  status?: string;
+  /** 搜索词匹配任务名与场景风格（docs/prd/03-tasks.md 接口约定）。 */
+  q?: string;
+}
+
+export async function listTaskRecords(filter: TaskListFilter = {}): Promise<TaskRecord[]> {
+  const q = filter.q?.trim();
+
   return getDb().task.findMany({
-    where: status ? { status } : undefined,
+    where: {
+      ...(filter.status ? { status: filter.status } : {}),
+      ...(q
+        ? {
+            OR: [
+              { title: { contains: q, mode: "insensitive" as const } },
+              { sceneStyle: { contains: q, mode: "insensitive" as const } },
+            ],
+          }
+        : {}),
+    },
     select: TASK_SELECT,
-    orderBy: { createdAt: "desc" },
+    // 列表按最近改动排：刚走完一步的任务浮到最上面（docs/prd/03-tasks.md SHOULD）。
+    orderBy: { updatedAt: "desc" },
   });
 }
 
@@ -44,8 +63,26 @@ export async function findTaskRecord(id: string): Promise<TaskRecord | null> {
   return getDb().task.findUnique({ where: { id }, select: TASK_SELECT });
 }
 
-export async function createTaskRecord(input: CreateTaskInput): Promise<TaskRecord> {
-  return getDb().task.create({ data: input, select: TASK_SELECT });
+export interface TaskAssetRef {
+  role: string;
+  assetId: string;
+}
+
+/**
+ * 建任务与它的素材槽位在同一个事务里：任务没有槽位就执行不了，
+ * 不能出现「任务建好了、槽位没写上」的中间态。
+ */
+export async function createTaskWithAssetsRecord(
+  draft: TaskDraft,
+  refs: readonly TaskAssetRef[],
+): Promise<TaskRecord> {
+  return getDb().$transaction(async (tx) => {
+    const task = await tx.task.create({ data: draft, select: TASK_SELECT });
+    await tx.taskAsset.createMany({
+      data: refs.map((ref) => ({ taskId: task.id, role: ref.role, assetId: ref.assetId })),
+    });
+    return task;
+  });
 }
 
 export async function updateTaskStatusRecord(id: string, status: string): Promise<TaskRecord> {
@@ -62,18 +99,21 @@ export interface TaskAssetRecord {
   assetId: string;
 }
 
-/** 一个任务每种角色最多一份素材（`task_asset` 以 `task_id + role` 为主键）。 */
-export async function upsertTaskAssetRecord(input: TaskAssetRecord): Promise<void> {
-  await getDb().taskAsset.upsert({
-    where: { taskId_role: { taskId: input.taskId, role: input.role } },
-    create: input,
-    update: { assetId: input.assetId },
-  });
-}
-
 export async function listTaskAssetRecords(taskId: string): Promise<TaskAssetRecord[]> {
   return getDb().taskAsset.findMany({
     where: { taskId },
+    select: { taskId: true, role: true, assetId: true },
+  });
+}
+
+/** 列表页一次取回多条任务的槽位，避免每条任务查一次。 */
+export async function listTaskAssetRecordsForTasks(
+  taskIds: readonly string[],
+): Promise<TaskAssetRecord[]> {
+  if (taskIds.length === 0) return [];
+
+  return getDb().taskAsset.findMany({
+    where: { taskId: { in: [...taskIds] } },
     select: { taskId: true, role: true, assetId: true },
   });
 }
