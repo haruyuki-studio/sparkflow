@@ -22,7 +22,7 @@ export interface CopyJobStore {
   /** 入队：同一任务重复入队不排队第二条。 */
   enqueue(taskId: string, now: Date): Promise<CopyJobRecord>;
   /** 认领最早入队的一条；队列空了返回 null。 */
-  claimNext(now: Date): Promise<ClaimedCopyJob | null>;
+  claimNext(): Promise<ClaimedCopyJob | null>;
   /**
    * 一条跑完：`done` 删掉这一行（文案已入库），`failed` 留下可读原因。
    * 返回受影响行数，0 表示这条记录已经不在（任务被删），worker 据此留日志。
@@ -39,8 +39,8 @@ export const copyJobStore: CopyJobStore = {
   async enqueue(taskId, now) {
     return upsertCopyJobRecord(taskId, now);
   },
-  async claimNext(now) {
-    const claimed = await claimCopyJobRecord(now);
+  async claimNext() {
+    const claimed = await claimCopyJobRecord();
     return claimed ? { taskId: claimed.taskId } : null;
   },
   async finish(taskId, input) {

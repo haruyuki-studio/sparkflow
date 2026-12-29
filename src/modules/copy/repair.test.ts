@@ -51,6 +51,16 @@ describe("四块文案的规则修正", () => {
     expect(draft.productNames.map((name) => charLength(name))).toEqual([4, 5]);
   });
 
+  it("第一个已合规、第二个超字数时只截第二个，合规的那个不动（AC-06-1）", () => {
+    const { draft, notes } = repairDraft(
+      draftOf({ productNames: ["云纹桌布", "奶油云纹布加长"] }),
+    );
+
+    // 一半合规的混合输入：位置修法不能把本来就是四字的第一个也改掉。
+    expect(draft.productNames).toEqual(["云纹桌布", "奶油云纹布"]);
+    expect(notes).toEqual(["商品名「奶油云纹布加长」超字数，已截到 5 字"]);
+  });
+
   it("材质名超过三字时截到三字，并记一条说明（AC-06-2）", () => {
     const { draft, notes } = repairDraft(draftOf({ materialName: "仿棉麻混纺" }));
 
