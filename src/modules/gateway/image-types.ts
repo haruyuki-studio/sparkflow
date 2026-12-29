@@ -24,7 +24,7 @@ export interface GenerateImageInput {
   image: string;
   /** 尺寸；null 表示省略，用上游默认。 */
   size: string | null;
-  /** 快照里的模型；null 表示省略该参数，用网关侧默认图片模型（MUST 5）。 */
+  /** 快照里的模型；null 表示没指定，用图片网关配置的模型（设置页「模型」字段）。 */
   model: string | null;
 }
 

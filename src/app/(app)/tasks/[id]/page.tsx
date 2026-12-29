@@ -2,8 +2,9 @@ import { notFound } from "next/navigation";
 
 import { CopyBlocks } from "@/components/copy/CopyBlocks";
 import { Panel } from "@/components/ui/Panel";
-import { Pill, type PillTone } from "@/components/ui/Pill";
+import { Pill } from "@/components/ui/Pill";
 import { KIND_TAG_CLASS, PAGE_TITLE_CLASS } from "@/components/ui/styles";
+import { statusPillTone } from "@/components/ui/task-detail-labels";
 import { TaskDetailActions } from "@/components/ui/task-detail-actions";
 import { TaskDetailArtifact } from "@/components/ui/task-detail-artifact";
 import { TaskDetailChecks } from "@/components/ui/task-detail-checks";
@@ -30,14 +31,6 @@ import { getValidation } from "@/modules/validation/service";
  * 状态一律由服务端改（PRD MUST 5）：这里没有「模拟完成」那种界面直接写状态的入口。
  */
 export const dynamic = "force-dynamic";
-
-const PILL_TONES: Record<string, PillTone> = {
-  draft: "draft",
-  running: "running",
-  review: "review",
-  done: "done",
-  failed: "bad",
-};
 
 export default async function TaskDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -79,7 +72,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
           {task.title}
         </h1>
         <p className="flex flex-wrap items-center gap-2">
-          <Pill tone={PILL_TONES[task.status] ?? "neutral"}>
+          <Pill tone={statusPillTone(task.status)}>
             {TASK_STATUS_LABELS[task.status as keyof typeof TASK_STATUS_LABELS] ?? task.statusLabel}
           </Pill>
           <span className={KIND_TAG_CLASS}>

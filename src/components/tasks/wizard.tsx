@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import { fetchJson } from "@/components/api";
 import { Panel } from "@/components/ui/Panel";
 import { Pill } from "@/components/ui/Pill";
 import { Icon } from "@/components/ui/icons";
 import { HINT_CLASS, buttonClass, noticeClass } from "@/components/ui/styles";
+import { statusPillTone } from "@/components/ui/task-detail-labels";
 import {
   TASK_PARAM_DEFAULTS,
   TASK_SCENE_STYLES,
@@ -25,6 +26,7 @@ import { missingSlots, requiredSlots, slotLabel } from "@/modules/task/slots";
 import { buildTaskSummaryRows, type TaskSummaryRow } from "@/modules/task/summary";
 import type { TaskView } from "@/modules/task/service";
 
+import { RunStep } from "./run-step";
 import { WizardParamsStep } from "./wizard-params-step";
 import { WizardPurposeStep } from "./wizard-purpose-step";
 import type { WizardAsset, WizardDefaults, WizardRule } from "./wizard-types";
@@ -248,8 +250,9 @@ function TaskDraftWizard({
   );
 }
 
-/** 已建任务：第 3 步的挂载点，执行界面由执行节点接管。 */
+/** 已建任务：第 3 步「执行」，进度与四段日志由执行节点渲染（§7.5 第 3 步）。 */
 function TaskCreated({ task }: { task: TaskView }) {
+  const router = useRouter();
   const rows: TaskSummaryRow[] = buildTaskSummaryRows({
     purpose: task.purpose as TaskPurpose,
     ratio: task.ratio ?? "—",
@@ -259,11 +262,17 @@ function TaskCreated({ task }: { task: TaskView }) {
     assets: task.assets.map(({ role, name }) => ({ role, name })),
   });
 
+  /** 落定后让服务端重算状态与动作：界面不自己把「草稿」改成「待校验」（PRD MUST 5）。 */
+  const settled = useCallback(() => router.refresh(), [router]);
+
   return (
     <div className="space-y-6" data-testid="task-created">
       <StepBar current={2} />
 
-      <Panel title="任务摘要" actions={<Pill tone="draft">{task.statusLabel}</Pill>}>
+      <Panel
+        title="任务摘要"
+        actions={<Pill tone={statusPillTone(task.status)}>{task.statusLabel}</Pill>}
+      >
         <div className="space-y-3">
           <p className="text-label font-semibold text-ink">{task.title}</p>
           <dl className="space-y-2">
@@ -274,12 +283,19 @@ function TaskCreated({ task }: { task: TaskView }) {
               </div>
             ))}
           </dl>
-          <p className={noticeClass("warning")}>任务已创建，执行还没开始。</p>
-          {/* TODO(MKACG-1071): 换成 <RunStep taskId={task.id} />，由执行节点渲染进度与自检结果。 */}
           <Link href="/tasks" className={buttonClass({ variant: "secondary", size: "sm" })}>
             返回任务列表
           </Link>
         </div>
+      </Panel>
+
+      <Panel title="执行">
+        <RunStep
+          taskId={task.id}
+          purpose={task.purpose as TaskPurpose}
+          hint={`${task.purposeLabel} · ${task.ratio ?? "—"} · ${task.material ?? "—"}`}
+          onSettled={settled}
+        />
       </Panel>
     </div>
   );

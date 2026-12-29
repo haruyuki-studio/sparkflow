@@ -124,6 +124,11 @@ export interface MagpieImageOptions {
   baseUrl: string;
   /** 解密后的网关密钥，只用于请求头，不写日志、不进错误消息。 */
   apiKey: string;
+  /**
+   * 网关配置里的模型（设置页「模型」字段，PRD 07 里图片网关必填）。
+   * 快照没指定模型时用它；这里为空才省略 `model` 字段。
+   */
+  model?: string | null;
   fetchImpl?: typeof fetch;
   requestTimeoutMs?: number;
 }
@@ -131,12 +136,14 @@ export interface MagpieImageOptions {
 export class MagpieImageGenerator implements ImageGenerator {
   private readonly baseUrl: string;
   private readonly apiKey: string;
+  private readonly model: string | null;
   private readonly fetchImpl: typeof fetch;
   private readonly requestTimeoutMs: number;
 
   constructor(options: MagpieImageOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, "");
     this.apiKey = options.apiKey;
+    this.model = options.model?.trim() || null;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   }
@@ -155,7 +162,8 @@ export class MagpieImageGenerator implements ImageGenerator {
           "content-type": "application/json",
           authorization: `Bearer ${this.apiKey}`,
         },
-        body: JSON.stringify(buildImageEditRequest(input)),
+        // 快照没带模型时用网关配置的模型：设置页的「模型」字段就是给这一步用的（PRD 07）。
+        body: JSON.stringify(buildImageEditRequest({ ...input, model: input.model ?? this.model })),
         signal: requestSignal(this.requestTimeoutMs, signal),
       });
     } catch (error) {

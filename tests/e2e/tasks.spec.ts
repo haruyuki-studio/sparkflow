@@ -7,14 +7,15 @@ import { loginInBrowser } from "./support/auth";
  * 任务列表与五步向导前两步（MKACG-1070 AC-1、AC-2）。
  *
  * 本文件锁两件事：
- * 1. 从 `/tasks` 顶栏主操作进向导，选用途与素材、确认参数后生成草稿任务，
- *    任务出现在列表里且状态是草稿——这是「用途 → 素材 → 参数」这条录入链路的端到端证据。
+ * 1. 从 `/tasks` 顶栏主操作进向导，选用途与素材、确认参数后生成任务，第 3 步挂上执行节点
+ *    当场发起执行，落定后任务带着实际状态出现在列表里——这是「用途 → 素材 → 参数 → 执行」
+ *    这条录入链路的端到端证据。
  * 2. 素材组合按用途判定：贴图合成要图案源图 + 场景底图，白底处理要白底底图，
  *    四方连续与生成场景要图案源图；配不齐时「下一步」禁用并写明缺哪一格。
  *
  * 素材用真实字节走上传接口（`POST /api/assets`，素材库节点提供）：任务卡的缩略图要真的
  * 能取到图，往库里插一行没有文件的行会让这条链路看起来通、实际全是空框。
- * 截图落在 `test-results/shots/` 作为验收证据（任务列表、向导第 1 步、第 2 步）。
+ * 截图落在 `test-results/shots/` 作为验收证据（任务列表、向导第 1 步、第 2 步、第 3 步）。
  */
 const shots = path.join("test-results", "shots");
 
@@ -73,6 +74,36 @@ async function uploadAsset(
   return body.data.asset;
 }
 
+/** 任务状态的界面文案（与模块里的 `TASK_STATUS_LABELS` 一致；这里断言的是用户看得见的字）。 */
+const STATUS_LABELS: Record<string, string> = {
+  draft: "草稿",
+  running: "进行中",
+  review: "待校验",
+  done: "已完成",
+  failed: "失败",
+};
+
+/** 一个任务已有的执行条数：向导第 3 步挂上后，进页面就该有一条。 */
+async function countRuns(request: APIRequestContext, taskId: string): Promise<number> {
+  const body = (await (await request.get(`/api/tasks/${taskId}/runs`)).json()) as {
+    data: { runs: unknown[] };
+  };
+  return body.data.runs.length;
+}
+
+/** 等执行落定并返回任务状态：自检有没有全通过交给自检决定，用例不去猜是哪一种。 */
+async function waitSettled(request: APIRequestContext, taskId: string): Promise<string> {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const body = (await (await request.get(`/api/tasks/${taskId}`)).json()) as {
+      data: { task: { status: string } };
+    };
+    const status = body.data.task.status;
+    if (status !== "draft" && status !== "running") return status;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`任务 ${taskId} 的执行没在 30 秒内落定`);
+}
+
 /** 任务标题里带着素材名，所以按后缀就能把用例自己造的任务清干净；素材连同文件走接口删。 */
 async function dropData(
   request: APIRequestContext,
@@ -105,7 +136,7 @@ test.beforeEach(async ({ page }) => {
   await loginInBrowser(page);
 });
 
-test("AC-1 从任务列表进向导，选素材与参数后生成草稿任务并出现在列表", async ({ page }) => {
+test("AC-1 从任务列表进向导，选素材与参数后建任务、第 3 步就地执行并落到列表", async ({ page }) => {
   const suffix = `AC1-${Date.now()}`;
   const uploaded: UploadedAsset[] = [];
 
@@ -151,18 +182,29 @@ test("AC-1 从任务列表进向导，选素材与参数后生成草稿任务并
 
     await page.getByTestId("wizard-submit").click();
 
-    // 第 3 步挂载点：任务已建，执行归执行节点，这里不放假进度。
+    // 第 3 步「执行」：执行节点挂在向导里，进页面就向 `/runs` 发起执行（设计 §7.5 第 3 步）。
     await expect(page).toHaveURL(/\/tasks\/new\?task=/);
     const created = page.getByTestId("task-created");
     await expect(created).toContainText(title);
-    await expect(created).toContainText("草稿");
-    await expect(created).toContainText("任务已创建，执行还没开始。");
+    const wizardTaskId = new URL(page.url()).searchParams.get("task");
+    expect(wizardTaskId, "保存成功后地址里应带上任务 id").toBeTruthy();
+    // 四段执行计划按用途给出：贴图合成是 读取素材 → 贴图合成 → 自检 → 输出成品。
+    await expect(created).toContainText("读取素材");
+    await expect(created).toContainText("输出成品");
+    await expect
+      .poll(() => countRuns(page.request, wizardTaskId!), { message: "第 3 步挂上后应自动发起执行" })
+      .toBeGreaterThan(0);
+    await page.screenshot({ path: path.join(shots, "tasks-wizard-step-3.png"), fullPage: true });
 
-    // 列表出现该任务，状态是草稿。
+    // 等这次执行落定，列表上才有一个稳定的状态可断。
+    const settledStatus = await waitSettled(page.request, wizardTaskId!);
+    const statusLabel = STATUS_LABELS[settledStatus] ?? settledStatus;
+
+    // 列表出现该任务，卡片状态与接口给的一致（执行已在第 3 步跑过，不再是草稿）。
     await page.goto("/tasks");
     const card = page.getByRole("listitem").filter({ hasText: title });
     await expect(card).toHaveCount(1);
-    await expect(card).toContainText("草稿");
+    await expect(card).toContainText(statusLabel);
     await expect(card).toContainText("贴图合成");
     await expect(card).toContainText("4:3 · TPU · 8K");
     // 计数行与列表同源：数出来的卡片数要和文案一致（别的用例可能留下任务，不写死 1 条）。
@@ -181,10 +223,11 @@ test("AC-1 从任务列表进向导，选素材与参数后生成草稿任务并
     await page.screenshot({ path: path.join(shots, "tasks-list.png"), fullPage: true });
 
     // 状态 chip 与搜索都作用在同一个列表上。
-    await page.getByRole("link", { name: "草稿" }).click();
+    await page.getByRole("link", { name: statusLabel }).click();
     await expect(page.getByRole("listitem").filter({ hasText: title })).toHaveCount(1);
-    await page.getByRole("link", { name: "已完成" }).click();
-    await expect(page.getByText("没有匹配的任务")).toBeVisible();
+    // 换到它不在的那个状态：同一个列表过滤后就不该再有这张卡。
+    await page.getByRole("link", { name: statusLabel === "草稿" ? "已完成" : "草稿" }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: title })).toHaveCount(0);
     await page.getByRole("link", { name: "全部" }).click();
     await expect(page.getByRole("listitem").filter({ hasText: title })).toHaveCount(1);
 

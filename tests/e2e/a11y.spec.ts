@@ -6,7 +6,7 @@ import { loginInBrowser } from "./support/auth";
  * 响应式与无障碍的端到端验收（MKACG-1079 AC-1 / AC-2 / AC-3）。
  *
  * - AC-1：键盘从 `/` 走完五步流程并保存成功，全程不用鼠标。交付架构里五步分在两处：
- *   「素材与用途」「确认参数」在向导，「执行」「校验与评审」「输出与交付」在任务详情，
+ *   「素材与用途」「确认参数」在向导第 1–2 步（第 3 步就地执行），「校验与评审」「输出与交付」在任务详情，
  *   所以用例也分两段——第一段只用键盘把向导走到任务建成，第二段只用键盘在详情页通过并落到已完成。
  * - AC-2：五个入口页面 axe 扫描不出 critical / serious 违规。
  * - AC-3：`<720` / `≥720` / `≥1180` 三档宽度下五页都不横向溢出。
@@ -175,7 +175,9 @@ test.describe("响应式与无障碍", () => {
       await pressEnterOn(page, page.getByTestId("wizard-submit"), "开始执行（保存任务）");
       await expect(page).toHaveURL(/\/tasks\/new\?task=/);
       const created = page.getByTestId("task-created");
-      await expect(created).toContainText("草稿");
+      await expect(created).toBeVisible();
+      // 第 3 步的执行节点挂在摘要下方，建完就发起执行，占位文案不该再出现。
+      await expect(page.getByText("任务已创建，执行还没开始。")).toHaveCount(0);
       const wizardTaskId = new URL(page.url()).searchParams.get("task");
       expect(wizardTaskId, "保存成功后地址里应带上任务 id").toBeTruthy();
       taskIds.push(wizardTaskId!);

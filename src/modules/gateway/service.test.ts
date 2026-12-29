@@ -69,6 +69,28 @@ describe("图片生成网关的解析", () => {
     expect(findGatewayByRole).toHaveBeenCalledWith("image");
   });
 
+  it("把网关配置的模型带给出图客户端：快照没指定模型时请求体带上它", async () => {
+    findGatewayByRole.mockResolvedValue(record({ modelId: "workbuddy-ai/hy-image-3.5" }));
+    const bodies: Record<string, unknown>[] = [];
+    const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(
+        JSON.stringify({ created: 1, data: [{ b64_json: Buffer.from("png").toString("base64") }] }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    const generator = await resolveImageGenerator({ adapter: "real", fetchImpl });
+    await generator.generate({
+      prompt: "提取图案",
+      image: "data:image/png;base64,AA==",
+      size: null,
+      model: null,
+    });
+
+    expect(bodies[0].model).toBe("workbuddy-ai/hy-image-3.5");
+  });
+
   it("没配图片角色时报配置缺失，点名是图片生成，不降级出图", async () => {
     const error = (await resolveImageGenerator({ adapter: "real" }).catch(
       (cause) => cause,

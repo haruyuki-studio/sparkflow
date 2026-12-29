@@ -6,6 +6,7 @@ import {
   deleteConfirmOf,
   detailActions,
   seamNoteOf,
+  statusPillTone,
 } from "./task-detail-labels";
 
 /**
@@ -98,5 +99,19 @@ describe("成品图比例", () => {
     expect(aspectRatioOf("compose", null)).toBe("4 / 3");
     expect(aspectRatioOf("compose", "宽高")).toBe("4 / 3");
     expect(aspectRatioOf("compose", "0:0")).toBe("4 / 3");
+  });
+});
+
+describe("状态徽章的语气（AC-D-1）", () => {
+  it("五档任务状态各走自己的色调，失败走危险色", () => {
+    expect(statusPillTone("draft")).toBe("draft");
+    expect(statusPillTone("running")).toBe("running");
+    expect(statusPillTone("review")).toBe("review");
+    expect(statusPillTone("done")).toBe("done");
+    expect(statusPillTone("failed")).toBe("bad");
+  });
+
+  it("不认识的取值退回中性色，不把颜色算成业务判断", () => {
+    expect(statusPillTone("weird")).toBe("neutral");
   });
 });
