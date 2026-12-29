@@ -5,6 +5,10 @@
  *
  * 只填四样：名称、Base URL、API Key、模型名。协议由角色决定，不出现在表单里；
  * 编辑时 API Key 留空表示保留原密钥。
+ *
+ * 地址样例、地址层级说明与模型提示都按角色取自 `GATEWAY_ROLES`（MKACG-1082）：
+ * 视觉理解的地址不带 `/v1`，图片生成与文案要带；图片生成与文案的模型必填。
+ * 弹窗里不写死任何一条地址规则，新增角色只改模块常量。
  */
 import { useState } from "react";
 
@@ -12,6 +16,7 @@ import { fetchJson } from "@/components/api";
 import { Dialog } from "@/components/ui/Dialog";
 import {
   FIELD_CLASS,
+  HINT_CLASS,
   INPUT_CLASS,
   LABEL_CLASS,
   buttonClass,
@@ -80,9 +85,12 @@ export function GatewayDialog({ slot, onClose, onSaved }: GatewayDialogProps) {
             className={INPUT_CLASS}
             value={baseUrl}
             onChange={(event) => setBaseUrl(event.target.value)}
-            placeholder="https://"
+            placeholder={slot.baseUrlExample}
             data-testid="gateway-base-url"
           />
+          <span className={HINT_CLASS} data-testid="gateway-base-url-hint">
+            {slot.baseUrlHint}
+          </span>
         </label>
 
         <label className={FIELD_CLASS}>
@@ -102,14 +110,18 @@ export function GatewayDialog({ slot, onClose, onSaved }: GatewayDialogProps) {
 
         {needsModel ? (
           <label className={FIELD_CLASS}>
-            <span className={LABEL_CLASS}>模型</span>
+            <span className={LABEL_CLASS}>模型（必填）</span>
             <input
               className={INPUT_CLASS}
               value={modelId}
               onChange={(event) => setModelId(event.target.value)}
-              placeholder="留空则用网关默认模型"
               data-testid="gateway-model"
             />
+            {slot.modelHint ? (
+              <span className={HINT_CLASS} data-testid="gateway-model-hint">
+                {slot.modelHint}
+              </span>
+            ) : null}
           </label>
         ) : null}
       </div>

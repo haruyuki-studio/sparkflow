@@ -19,6 +19,7 @@ import {
   type ConnectionFailureKind,
   type GatewayProtocol,
   type GatewayRole,
+  type GatewayRoleEntry,
 } from "./constants";
 import { findGatewayReferences, type GatewayReferenceLookup } from "./references";
 import {
@@ -49,6 +50,11 @@ export interface GatewaySlotView {
   protocolLabel: string;
   /** 表单是否要填模型名、密钥字段怎么叫，都由角色定义决定。 */
   needsModel: boolean;
+  /** Base URL 的填写样例与说明：三个角色填到哪一层不一样，由角色定义给出。 */
+  baseUrlExample: string;
+  baseUrlHint: string;
+  /** 模型输入框的提示；不需要模型的角色为 null（表单也不显示模型框）。 */
+  modelHint: string | null;
   keyLabel: string;
   gateway: GatewayView | null;
 }
@@ -69,6 +75,27 @@ async function referencesOf(
   return references.map((entry) => ({ source: entry.source, name: entry.name }));
 }
 
+/** 角色定义 + 这一条记录 → 设置页上的一格；列表与保存后回填共用同一份拼装。 */
+async function toSlotView(
+  definition: GatewayRoleEntry,
+  record: GatewayRecord | undefined,
+  lookup: GatewayReferenceLookup,
+): Promise<GatewaySlotView> {
+  return {
+    role: definition.value,
+    roleLabel: definition.label,
+    description: definition.description,
+    protocol: definition.protocol,
+    protocolLabel: protocolLabelOf(definition.protocol),
+    needsModel: definition.needsModel,
+    baseUrlExample: definition.baseUrlExample,
+    baseUrlHint: definition.baseUrlHint,
+    modelHint: definition.modelHint,
+    keyLabel: definition.keyLabel,
+    gateway: record ? toGatewayView(record, await referencesOf(record, lookup)) : null,
+  };
+}
+
 export async function listGatewaySlots(
   lookup: GatewayReferenceLookup = findGatewayReferences,
 ): Promise<GatewaySlotView[]> {
@@ -76,21 +103,9 @@ export async function listGatewaySlots(
   const byRole = new Map(records.map((record) => [record.role, record]));
 
   return Promise.all(
-    GATEWAY_ROLES.map(async (definition) => {
-      const record = byRole.get(definition.value);
-      return {
-        role: definition.value,
-        roleLabel: definition.label,
-        description: definition.description,
-        protocol: definition.protocol,
-        protocolLabel: protocolLabelOf(definition.protocol),
-        needsModel: definition.needsModel,
-        keyLabel: definition.keyLabel,
-        gateway: record
-          ? toGatewayView(record, await referencesOf(record, lookup))
-          : null,
-      } satisfies GatewaySlotView;
-    }),
+    GATEWAY_ROLES.map((definition) =>
+      toSlotView(definition, byRole.get(definition.value), lookup),
+    ),
   );
 }
 
@@ -150,16 +165,7 @@ export async function saveGateway(
         modelId,
       });
 
-  return {
-    role: definition.value,
-    roleLabel: definition.label,
-    description: definition.description,
-    protocol: definition.protocol,
-    protocolLabel: protocolLabelOf(definition.protocol),
-    needsModel: definition.needsModel,
-    keyLabel: definition.keyLabel,
-    gateway: toGatewayView(record, await referencesOf(record, lookup)),
-  };
+  return toSlotView(definition, record, lookup);
 }
 
 /** 删除前先问引用方：被 Agent 绑定用着就拒绝，避免删完 Agent 静默失效。 */

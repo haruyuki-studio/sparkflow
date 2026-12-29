@@ -1,6 +1,8 @@
 import { chromium } from "@playwright/test";
 import pg from "pg";
 
+import { clearTaskData } from "../support/clear-task-data";
+
 /**
  * 预热 dev server，让后面的用例不与首编译冲突。
  *
@@ -70,9 +72,11 @@ async function warmUpBrowser(port: number, sleep: (ms: number) => Promise<void>)
 }
 /**
  * e2e 前置：清空账号与会话，让「首次注册」用例在空库上运行；
- * 并清空网关与 Agent 绑定，让每条链路都从「未配置」的默认状态开始。
+ * 并清空网关与 Agent 绑定，让每条链路都从「未配置」的默认状态开始；
+ * 再清空任务与素材，让连续跑 e2e 时上一轮的数据不会串到这一轮的断言里（MKACG-1084）。
  *
  * 网关角色是唯一键，跨轮残留会让「未配置」这类断言直接失真，因此整表清空而不是按名前缀清。
+ * 任务同理：列表与工作台断言「卡片几条」「统计与库里条数一致」，上一轮留下的任务会让它们失真。
  * 只对 DATABASE_URL 指向的库生效；CI 与本地 e2e 都指向测试库。
  */
 export default async function setup(): Promise<void> {
@@ -88,6 +92,8 @@ export default async function setup(): Promise<void> {
     await pool.query('DELETE FROM "agent_binding"');
     await pool.query('DELETE FROM "gateway"');
     await pool.query('DELETE FROM "setting"');
+    // 任务与素材：列表条数、工作台统计、文案清单都按「库里只有本轮数据」断言。
+    await clearTaskData(pool);
   } finally {
     await pool.end();
   }
