@@ -10,12 +10,7 @@
  */
 import { logger } from "@/lib/logger";
 import { StageError } from "@/lib/job-failure";
-import {
-  QUOTA_EXCEEDED_MESSAGE,
-  UPSTREAM_ERROR_CODES,
-  errorCodeForStatus,
-  isQuotaExceeded,
-} from "./errors";
+import { QUOTA_EXCEEDED_MESSAGE, UPSTREAM_ERROR_CODES, classifyUpstreamFailure } from "./errors";
 import { describeFetchFailure, requestSignal } from "./adapters/http";
 
 /** 对话补全的路径：拼在网关 `baseUrl`（填到 `/v1`）后面。 */
@@ -112,15 +107,16 @@ export class MagpieChatClient implements CopyClient {
     if (!response.ok) {
       // 上游原文只进日志（MUST 7）：界面拿到的是中文说明，不是 JSON 或英文正文。
       logger.warn("文案网关拒绝了请求", { status: response.status, body: bodyText.slice(0, 500) });
-      const code = errorCodeForStatus(response.status);
-      const message = isQuotaExceeded(response.status)
-        ? `文案网关${QUOTA_EXCEEDED_MESSAGE}`
-        : code === UPSTREAM_ERROR_CODES.auth
-          ? `文案网关鉴权失败（HTTP ${response.status}），请到设置页检查该网关的 API Key`
-          : code === UPSTREAM_ERROR_CODES.timeout
-            ? "文案网关暂时不可用，请稍后重试"
-            : `文案网关拒绝了这次请求（HTTP ${response.status}），请核对网关里配置的模型名称`;
-      throw new StageError(code, message);
+      const failure = classifyUpstreamFailure(response.status, bodyText);
+      const message =
+        failure.kind === "quota"
+          ? `文案网关${QUOTA_EXCEEDED_MESSAGE}`
+          : failure.kind === "auth"
+            ? `文案网关鉴权失败（HTTP ${response.status}），请到设置页检查该网关的 API Key`
+            : failure.kind === "timeout"
+              ? "文案网关暂时不可用，请稍后重试"
+              : `文案网关拒绝了这次请求（HTTP ${response.status}），请核对网关里配置的模型名称`;
+      throw new StageError(failure.code, message);
     }
 
     let payload: unknown;

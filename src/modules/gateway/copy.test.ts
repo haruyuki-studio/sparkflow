@@ -141,6 +141,34 @@ describe("四类失败都给中文可读原因，且不回显上游原文", () =
     expect(error.message).not.toContain("insufficient balance");
   });
 
+  it("MKACG-1086 429 + insufficient_quota 说的是额度，不指向请求参数", async () => {
+    const { fetchImpl } = scriptedFetch([
+      textResponse('{"error":{"message":"insufficient_quota: usage cap reached"}}', 429),
+    ]);
+
+    const error = (await client(fetchImpl)
+      .complete(MESSAGES)
+      .catch((cause) => cause)) as StageError;
+
+    expect(error.code).toBe(UPSTREAM_ERROR_CODES.auth);
+    expect(error.message).toContain("额度");
+    expect(error.message).not.toContain("API Key");
+    expect(error.message).not.toContain("insufficient_quota");
+  });
+
+  it("MKACG-1086 普通 429 说的是暂时不可用、稍后重试", async () => {
+    const { fetchImpl } = scriptedFetch([
+      textResponse('{"error":{"message":"rate limit exceeded"}}', 429),
+    ]);
+
+    const error = (await client(fetchImpl)
+      .complete(MESSAGES)
+      .catch((cause) => cause)) as StageError;
+
+    expect(error.code).toBe(UPSTREAM_ERROR_CODES.timeout);
+    expect(error.message).toContain("稍后重试");
+  });
+
   it("5xx 是暂时不可用，请稍后重试", async () => {
     const { fetchImpl } = scriptedFetch([textResponse("upstream error", 503)]);
 

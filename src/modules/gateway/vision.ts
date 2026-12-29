@@ -15,6 +15,7 @@ import {
   VISION_TOOL,
 } from "./adapters/magpie-vision";
 import { describeFetchFailure, requestSignal } from "./adapters/http";
+import { QUOTA_EXCEEDED_MESSAGE, classifyUpstreamFailure } from "./errors";
 
 /** 单次识别请求的超时：一张图的分析通常几秒内回，留到 60 秒。 */
 export const DEFAULT_VISION_TIMEOUT_MS = 60_000;
@@ -169,14 +170,20 @@ export class MagpieVisionClient implements VisionAnalyzer {
 
     this.sessionId = response.headers.get("mcp-session-id") ?? this.sessionId;
 
-    if (response.status === 401 || response.status === 403) {
-      throw new VisionError("图片理解网关鉴权失败，请到设置页检查该网关的 API Key");
-    }
     if (!response.ok) {
       // 4xx/5xx 的正文可能是上游英文原因：只进日志，不写进错误消息。
       const reason = await response.text().catch(() => "");
       logger.warn("magpie 图片理解 MCP 请求失败", { status: response.status, reason });
-      throw new VisionError(`图片理解网关返回 ${response.status}`);
+      const failure = classifyUpstreamFailure(response.status, reason);
+      const message =
+        failure.kind === "quota"
+          ? `图片理解网关${QUOTA_EXCEEDED_MESSAGE}`
+          : failure.kind === "auth"
+            ? "图片理解网关鉴权失败，请到设置页检查该网关的 API Key"
+            : failure.kind === "timeout"
+              ? "图片理解网关暂时不可用，请稍后重试"
+              : `图片理解网关拒绝了这次请求（HTTP ${response.status}）`;
+      throw new VisionError(message);
     }
 
     const bodyText = await response.text().catch(() => "");

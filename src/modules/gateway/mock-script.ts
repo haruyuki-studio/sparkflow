@@ -8,6 +8,13 @@ export const MOCK_SCRIPT_HINTS = {
   /** 每一次图片调用都失败：用来验证「失败原因可见、不产生半成品」。 */
   failImage: "mock:fail-image-all",
   /**
+   * 出图接口返回 429 且回包带额度标记（MKACG-1086）：验证界面说的是「额度用尽」，
+   * 不是「提示词、尺寸或画质不被接受」。文案与分类复用真实出图客户端的同一份实现。
+   */
+  failImageQuota: "mock:fail-image-quota",
+  /** 出图接口返回普通 429（限流，不带额度标记）：验证界面说的是「请稍后重试」。 */
+  failImageRateLimit: "mock:fail-image-rate-limit",
+  /**
    * 每次图片调用先等 n 毫秒（后面接 `-<n>`）：验证界面上的进度能真的走起来。
    * mock 出图只花几毫秒，不加延时的话一次多图生成在界面上抓不到「中间进度」。
    */

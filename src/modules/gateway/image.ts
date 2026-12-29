@@ -19,13 +19,8 @@
  */
 import { logger } from "@/lib/logger";
 import { StageError } from "@/lib/job-failure";
-import { describeImageRejection } from "./failure";
-import {
-  QUOTA_EXCEEDED_MESSAGE,
-  UPSTREAM_ERROR_CODES,
-  errorCodeForStatus,
-  isQuotaExceeded,
-} from "./errors";
+import { describeImageFailure, imageErrorCodeOf, parseErrorMessage } from "./failure";
+import { UPSTREAM_ERROR_CODES } from "./errors";
 import { describeFetchFailure, requestSignal } from "./adapters/http";
 import type { GenerateImageInput, GeneratedImage, ImageGenerator } from "./image-types";
 
@@ -108,17 +103,6 @@ export function parseImageUrl(payload: unknown): string | null {
   return url.length > 0 ? url : null;
 }
 
-/** 从上游回包里取错误说明：REST 把它写在 `error.message`（只用于判定与日志，不回显）。 */
-export function parseErrorMessage(bodyText: string): string {
-  try {
-    const payload = JSON.parse(bodyText) as { error?: { message?: unknown } } | null;
-    const message = payload?.error?.message;
-    return typeof message === "string" ? message : "";
-  } catch {
-    return "";
-  }
-}
-
 export interface MagpieImageOptions {
   /** 网关 Base URL（已去掉尾部 `/`）。 */
   baseUrl: string;
@@ -177,19 +161,12 @@ export class MagpieImageGenerator implements ImageGenerator {
     const bodyText = await response.text().catch(() => "");
 
     if (!response.ok) {
-      // 上游原文只进日志（MUST 2）：界面摘要由 `describeImageRejection` 说成中文，
+      // 上游原文只进日志（MUST 2）：界面摘要由 `describeImageFailure` 按状态码与额度标记说成中文，
       // 不回显 JSON、英文正文与域名（MKACG-902 MUST 1）。
       const reason = parseErrorMessage(bodyText);
-      const code = errorCodeForStatus(response.status);
       logger.warn("magpie 出图接口拒绝了请求", { status: response.status, reason });
-      const message = isQuotaExceeded(response.status)
-        ? QUOTA_EXCEEDED_MESSAGE
-        : code === UPSTREAM_ERROR_CODES.auth
-          ? `网关鉴权失败（HTTP ${response.status}），请到设置页检查网关 API Key`
-          : code === UPSTREAM_ERROR_CODES.timeout
-            ? "网关暂时不可用，请稍后重试"
-            : describeImageRejection(reason);
-      throw new StageError(code, `${message}（HTTP ${response.status}）`);
+      const failure = describeImageFailure(response.status, bodyText);
+      throw new StageError(failure.code, failure.message);
     }
 
     let payload: unknown;
@@ -240,7 +217,7 @@ export class MagpieImageGenerator implements ImageGenerator {
 
     if (!response.ok) {
       throw new StageError(
-        errorCodeForStatus(response.status),
+        imageErrorCodeOf(response.status),
         `下载生成的图片失败：网关返回 ${response.status}`,
       );
     }

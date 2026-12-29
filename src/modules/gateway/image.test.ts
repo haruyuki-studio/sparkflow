@@ -10,7 +10,7 @@ import {
   parseImageUrl,
   parseInlineImage,
 } from "./image";
-import { UPSTREAM_ERROR_CODES, errorCodeForStatus } from "./errors";
+import { UPSTREAM_ERROR_CODES, classifyUpstreamFailure } from "./errors";
 import type { GenerateImageInput } from "./image-types";
 
 /**
@@ -246,12 +246,50 @@ describe("AC-REST-4 失败分类与可读原因", () => {
   });
 
   it("AC-REST-4 状态码到错误子码的映射只有三档，不新增枚举", () => {
-    expect(errorCodeForStatus(401)).toBe(UPSTREAM_ERROR_CODES.auth);
-    expect(errorCodeForStatus(403)).toBe(UPSTREAM_ERROR_CODES.auth);
-    expect(errorCodeForStatus(500)).toBe(UPSTREAM_ERROR_CODES.timeout);
-    expect(errorCodeForStatus(400)).toBe(UPSTREAM_ERROR_CODES.rejected);
+    expect(classifyUpstreamFailure(401, "").code).toBe(UPSTREAM_ERROR_CODES.auth);
+    expect(classifyUpstreamFailure(403, "").code).toBe(UPSTREAM_ERROR_CODES.auth);
+    expect(classifyUpstreamFailure(500, "").code).toBe(UPSTREAM_ERROR_CODES.timeout);
+    expect(classifyUpstreamFailure(400, "").code).toBe(UPSTREAM_ERROR_CODES.rejected);
   });
 
+  it("MKACG-1086 429 + insufficient_quota 说的是额度，不指向请求参数、不回显原文", async () => {
+    const error = (await generator(
+      scriptedFetch([() => failed(429, "insufficient_quota: usage cap reached")]).fetchImpl,
+    )
+      .generate(input())
+      .catch((caught: unknown) => caught)) as StageError;
+
+    expect(error.code).toBe(UPSTREAM_ERROR_CODES.auth);
+    expect(error.message).toContain("额度");
+    for (const word of ["提示词", "尺寸", "画质"]) {
+      expect(error.message).not.toContain(word);
+    }
+    expect(error.message).not.toContain("insufficient_quota");
+  });
+
+  it("MKACG-1086 429 + usage cap 也按额度处理", async () => {
+    const error = (await generator(
+      scriptedFetch([() => failed(429, "usage cap reached for this key")]).fetchImpl,
+    )
+      .generate(input())
+      .catch((caught: unknown) => caught)) as StageError;
+
+    expect(error.code).toBe(UPSTREAM_ERROR_CODES.auth);
+    expect(error.message).toContain("额度");
+  });
+
+  it("MKACG-1086 普通 429（无额度标记）记 UPSTREAM_TIMEOUT，说「稍后重试」", async () => {
+    const error = (await generator(
+      scriptedFetch([() => failed(429, "rate limit exceeded, retry later")]).fetchImpl,
+    )
+      .generate(input())
+      .catch((caught: unknown) => caught)) as StageError;
+
+    expect(error.code).toBe(UPSTREAM_ERROR_CODES.timeout);
+    expect(error.message).toContain("网关暂时不可用");
+    expect(error.message).toContain("稍后重试");
+    expect(error.message).not.toContain("提示词");
+  });
   it("AC-REST-4 单次请求默认超时是 5 分钟（实测单张最长 208 秒）", () => {
     expect(DEFAULT_REQUEST_TIMEOUT_MS).toBe(300_000);
   });

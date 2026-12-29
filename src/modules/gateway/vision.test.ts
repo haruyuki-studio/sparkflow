@@ -110,6 +110,31 @@ describe("失败分类与消息", () => {
     );
   });
 
+  it("MKACG-1086 429 + insufficient_quota 时说的是额度，不是请求被拒", async () => {
+    const { fetchImpl } = scriptedFetch([
+      INIT,
+      () =>
+        new Response('{"error":{"message":"insufficient_quota: usage cap reached"}}', {
+          status: 429,
+        }),
+    ]);
+
+    await expect(client(fetchImpl).analyzeImage({ image: DATA_URL, prompt: "p" })).rejects.toThrow(
+      /额度/,
+    );
+  });
+
+  it("MKACG-1086 普通 429 时说的是暂时不可用、稍后重试", async () => {
+    const { fetchImpl } = scriptedFetch([
+      INIT,
+      () => new Response('{"error":{"message":"rate limit exceeded"}}', { status: 429 }),
+    ]);
+
+    await expect(client(fetchImpl).analyzeImage({ image: DATA_URL, prompt: "p" })).rejects.toThrow(
+      /稍后重试/,
+    );
+  });
+
   it("回包没有文字时抛 VisionError", async () => {
     const { fetchImpl } = scriptedFetch([INIT, () => jsonRpc({ content: [], isError: false })]);
 

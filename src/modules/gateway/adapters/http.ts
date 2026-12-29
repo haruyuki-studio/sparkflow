@@ -3,7 +3,7 @@
  * 只由适配器调用，业务层不直接发请求。
  */
 import type { ConnectionFailureKind } from "../constants";
-import { QUOTA_EXCEEDED_MESSAGE } from "../errors";
+import { QUOTA_EXCEEDED_MESSAGE, classifyUpstreamFailure } from "../errors";
 import {
   ConnectionTestError,
   type ProbeDeps,
@@ -15,13 +15,15 @@ export const DEFAULT_PROBE_TIMEOUT_MS = 8_000;
 
 /**
  * 上游的状态码与响应体 → 失败类别。
- * 401/403 是鉴权失败；5xx 视为上游暂时不可用（网络类）；其余 4xx 默认是配置错误（地址或参数不被接受）。
- * 400/404 另看一眼响应体：在说模型（不存在、不支持）时归入模型类，这时要改的是模型 ID 而不是地址。
+ * 分类先走 `classifyUpstreamFailure`（与三条通道共用）：额度用尽与普通限流都归网络类
+ * （用户改地址或参数不会好），401/403 鉴权失败；其余 4xx 默认是配置错误；
+ * 400/404 另看一眼响应体：在说模型（不存在、不支持）时归入模型类。
  */
 export function classifyResponse(status: number, bodyText: string): ConnectionFailureKind | null {
   if (status >= 200 && status < 300) return null;
-  if (status === 401 || status === 403) return "auth";
-  if (status >= 500) return "network";
+  const failure = classifyUpstreamFailure(status, bodyText);
+  if (failure.kind === "auth") return "auth";
+  if (failure.kind === "quota" || failure.kind === "timeout") return "network";
   if ((status === 400 || status === 404) && mentionsModel(bodyText)) return "model";
   return "config";
 }
@@ -82,9 +84,11 @@ export async function sendProbe(
   // 响应体只在适配器判定结构时使用，不写进错误消息，避免回显上游内容。
   const bodyText = await response.text().catch(() => "");
 
-  // 402 不是「地址或参数写错」：用户改网关配置也不会好，要改的是上游账户的额度。
-  if (response.status === 402) {
-    throw ConnectionTestError.network(`网关返回 402：${QUOTA_EXCEEDED_MESSAGE}`);
+  const failure = classifyUpstreamFailure(response.status, bodyText);
+
+  // 额度用尽不是「地址或参数写错」：用户改网关配置也不会好，要改的是上游账户的额度。
+  if (failure.kind === "quota") {
+    throw ConnectionTestError.network(`网关返回 ${response.status}：${QUOTA_EXCEEDED_MESSAGE}`);
   }
 
   const kind = classifyResponse(response.status, bodyText);
@@ -101,7 +105,12 @@ export async function sendProbe(
     throw ConnectionTestError.config(`网关返回 ${response.status}：请求地址或参数不被接受`);
   }
   if (kind === "network") {
-    throw ConnectionTestError.network(`网关返回 ${response.status}：服务端暂时不可用`);
+    // 普通 429 是限流：等一等再试，不是服务端坏了。
+    const message =
+      failure.kind === "timeout" && response.status < 500
+        ? `网关返回 ${response.status}：网关暂时不可用，请稍后重试`
+        : `网关返回 ${response.status}：服务端暂时不可用`;
+    throw ConnectionTestError.network(message);
   }
 
   return {
