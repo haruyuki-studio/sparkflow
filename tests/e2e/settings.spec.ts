@@ -179,6 +179,37 @@ test("AC-07-2 弹窗里填名称、地址与密钥，保存后卡片显示名称
   await expect(saved.getByText("sk-e2e-plain-key")).toHaveCount(0);
 });
 
+/**
+ * MKACG-1082：三个角色的地址层级与模型必填不一样，弹窗要按角色给出样例与提示。
+ * 视觉理解的地址不带 `/v1`（带上连接测试 404），图片生成与文案要带；图片生成的模型必填。
+ */
+test("MKACG-1082 弹窗按角色给地址样例与模型提示：视觉不带 /v1、图片模型必填", async ({ page }) => {
+  await openSettings(page);
+
+  // 前面的用例可能已经存过网关，此时入口按钮叫「编辑」；两种都要能点开。
+  const entry = (role: string) =>
+    page.getByTestId(`gateway-slot-${role}`).getByRole("button", { name: /配置网关|编辑/ });
+
+  await entry("image").click();
+  await expect(page.getByTestId("gateway-base-url")).toHaveAttribute(
+    "placeholder",
+    "https://magpie.example.com/v1",
+  );
+  await expect(page.getByTestId("gateway-base-url-hint")).toContainText("填到 /v1");
+  await expect(page.getByRole("dialog").getByText("模型（必填）")).toBeVisible();
+  await expect(page.getByTestId("gateway-model-hint")).toContainText("404");
+  await page.getByRole("dialog").getByRole("button", { name: "取消" }).click();
+
+  await entry("vision").click();
+  await expect(page.getByTestId("gateway-base-url")).toHaveAttribute(
+    "placeholder",
+    "https://magpie.example.com",
+  );
+  await expect(page.getByTestId("gateway-base-url-hint")).toContainText("不要带 /v1");
+  // 视觉理解不需要模型名，表单里没有模型框。
+  await expect(page.getByTestId("gateway-model")).toHaveCount(0);
+});
+
 test("AC-07-3 Agent 下拉只列同用途的网关，绑定后卡片显示已绑定", async ({ page, request }) => {
   await putGateway(request, "image", {
     name: "e2e 图片网关",

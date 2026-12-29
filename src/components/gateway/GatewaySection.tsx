@@ -112,7 +112,7 @@ export function GatewaySection({ initialSlots }: GatewaySectionProps) {
                     <Row label="协议" value={slot.gateway.protocolLabel} />
                     <Row label="地址" value={slot.gateway.baseUrl} monospace />
                     <Row label="密钥" value={slot.gateway.apiKeyMask} monospace />
-                    <Row label="模型" value={slot.gateway.modelId ?? "使用网关默认"} />
+                    <Row label="模型" value={modelRowText(slot.needsModel, slot.gateway.modelId)} />
                   </dl>
 
                   {detail ? (
@@ -205,6 +205,17 @@ export function GatewaySection({ initialSlots }: GatewaySectionProps) {
       ) : null}
     </section>
   );
+}
+
+/**
+ * 卡片上的模型行（MKACG-1082）。
+ *
+ * 必填角色（图片生成、文案）留空时不能显示成「使用网关默认」：上游确实会走默认模型，
+ * 但真实出图会 404，界面上必须让人看见「没填」。不需要模型的角色（视觉理解）直说不需要。
+ */
+export function modelRowText(needsModel: boolean, modelId: string | null): string {
+  if (modelId) return modelId;
+  return needsModel ? "未填（必填）" : "不需要";
 }
 
 /**

@@ -58,6 +58,15 @@ export interface GatewayRoleDefinition {
   readonly protocol: GatewayProtocol;
   /** 这个角色的接口要不要指定模型名（docs/prd/07-settings.md「模型网关」必填列）。 */
   readonly needsModel: boolean;
+  /**
+   * Base URL 的填写样例：拼上协议约定的路径要能直接命中端点。
+   * 三个角色填到哪一层不一样（视觉不带 `/v1`，其余要带），样例由角色给出，弹窗不再写死 `https://`。
+   */
+  readonly baseUrlExample: string;
+  /** Base URL 的补充说明：这个角色的地址填到哪一层、为什么（编辑时样例被已有值盖住，靠这句提示）。 */
+  readonly baseUrlHint: string;
+  /** 模型输入框的提示；`needsModel` 为 false 的角色不显示模型框，这里给 null。 */
+  readonly modelHint: string | null;
   /** 密钥字段的叫法：视觉接口用 Token，其余用 API Key。 */
   readonly keyLabel: string;
 }
@@ -75,6 +84,10 @@ export const GATEWAY_ROLES = [
     description: "出成品图：提示词与参考图交给 magpie 的图片 REST 接口。",
     protocol: "magpie-rest",
     needsModel: true,
+    baseUrlExample: "https://magpie.example.com/v1",
+    baseUrlHint:
+      "地址填到 /v1：出图与模型清单都拼在它后面（<地址>/images/edits、<地址>/models）。",
+    modelHint: "magpie 图片模型 ID（如 seedream-4）；留空时上游走默认模型，真实出图会报 404",
     keyLabel: "API Key",
   },
   {
@@ -83,6 +96,10 @@ export const GATEWAY_ROLES = [
     description: "读图：把成品图或素材图交给 magpie 视觉接口，取回文字描述。",
     protocol: "magpie-vision",
     needsModel: false,
+    baseUrlExample: "https://magpie.example.com",
+    baseUrlHint:
+      "地址不要带 /v1：视觉端点直接拼在它后面（<地址>/mcp/magpie/vision），带上 /v1 会 404。",
+    modelHint: null,
     keyLabel: "Token",
   },
   {
@@ -91,6 +108,9 @@ export const GATEWAY_ROLES = [
     description: "写文案：商品名、材质名与营销文案走对话接口。",
     protocol: "openai-chat",
     needsModel: true,
+    baseUrlExample: "https://magpie.example.com/v1",
+    baseUrlHint: "地址填到 /v1：对话端点拼在它后面（<地址>/chat/completions）。",
+    modelHint: "对话模型 ID（如 gpt-4o-mini）",
     keyLabel: "API Key",
   },
 ] as const satisfies readonly GatewayRoleDefinition[];

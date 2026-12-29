@@ -4,10 +4,11 @@ process.env.DATABASE_URL ??= "postgresql://test:test@127.0.0.1:55432/test";
 process.env.AUTH_SECRET ??= "test-secret-for-gateway-service-0123456789";
 
 const findGatewayByRole = vi.hoisted(() => vi.fn());
+const listGateways = vi.hoisted(() => vi.fn());
 
 vi.mock("./repo", () => ({
   findGatewayByRole,
-  listGateways: vi.fn(),
+  listGateways,
   upsertGateway: vi.fn(),
   updateGatewayFields: vi.fn(),
   deleteGatewayRecord: vi.fn(),
@@ -16,11 +17,17 @@ vi.mock("./repo", () => ({
 
 import { encryptSecret } from "@/lib/crypto";
 import { StageError } from "@/lib/job-failure";
+import { findGatewayRole } from "./constants";
 import { UPSTREAM_ERROR_CODES } from "./errors";
 import { MagpieImageGenerator } from "./image";
 import { MockImageGenerator } from "./mock";
 import type { GatewayRecord } from "./repo";
-import { createCopyClient, createVisionClient, resolveImageGenerator } from "./service";
+import {
+  createCopyClient,
+  createVisionClient,
+  listGatewaySlots,
+  resolveImageGenerator,
+} from "./service";
 import { MagpieVisionClient } from "./vision";
 
 /**
@@ -166,5 +173,47 @@ describe("视觉理解网关的解析", () => {
 
   it("没配视觉角色时返回 null，由调用方按「没读到图片内容」降级", async () => {
     await expect(createVisionClient()).resolves.toBeNull();
+  });
+});
+
+describe("设置页上的网关格里带角色约定（MKACG-1082）", () => {
+  beforeEach(() => {
+    listGateways.mockReset();
+    listGateways.mockResolvedValue([]);
+  });
+
+  it("每格都带自己角色的地址样例、地址说明与模型提示，顺序按角色登记表", async () => {
+    const slots = await listGatewaySlots(async () => []);
+
+    expect(slots.map((slot) => slot.role)).toEqual(["image", "vision", "copy"]);
+    for (const slot of slots) {
+      const definition = findGatewayRole(slot.role);
+      expect(slot.baseUrlExample, `${slot.roleLabel}的地址样例`).toBe(
+        definition?.baseUrlExample,
+      );
+      expect(slot.baseUrlHint, `${slot.roleLabel}的地址说明`).toBe(definition?.baseUrlHint);
+      // 弹窗据此决定显示模型框与提示：视觉理解不显示，图片生成与文案必填。
+      expect(slot.needsModel).toBe(definition?.needsModel);
+      expect(slot.modelHint).toBe(definition?.modelHint);
+    }
+  });
+
+  it("视觉理解的格子里没有模型提示，图片生成与文案的有", async () => {
+    const slots = await listGatewaySlots(async () => []);
+    const byRole = new Map(slots.map((slot) => [slot.role, slot]));
+
+    expect(byRole.get("vision")?.modelHint).toBeNull();
+    expect(byRole.get("image")?.modelHint).toBeTruthy();
+    expect(byRole.get("copy")?.modelHint).toBeTruthy();
+  });
+
+  it("配过的图片网关没填模型时，格子照实给出 null（卡片据此显示未填）", async () => {
+    listGateways.mockResolvedValue([record({ modelId: null })]);
+
+    const slots = await listGatewaySlots(async () => []);
+    const image = slots.find((slot) => slot.role === "image");
+
+    expect(image?.needsModel).toBe(true);
+    expect(image?.gateway?.modelId).toBeNull();
   });
 });
