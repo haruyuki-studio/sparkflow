@@ -37,14 +37,19 @@ export function createCopyWorker(options: CopyWorkerOptions): CopyWorker {
   const now = options.now ?? (() => new Date());
 
   async function runOnce(): Promise<CopyRunOnceResult> {
-    const claimed = await options.store.claimNext(now());
+    const claimed = await options.store.claimNext();
     if (!claimed) return { ran: false };
 
     try {
       await options.generate(claimed.taskId);
     } catch (error) {
       const failure = failureFrom(error, now(), COPY_JOB_ERROR_CODES.failed);
-      await options.store.finish(claimed.taskId, { status: "failed", error: failure, now: now() });
+      const affected = await options.store.finish(claimed.taskId, {
+        status: "failed",
+        error: failure,
+        now: now(),
+      });
+      logIfRecordGone(affected, claimed.taskId);
       // 失败不影响任何别的任务，但要看得到：界面读这条原因（docs/prd/06 MUST 6）。
       logger.warn("文案生成失败，原因已记在任务上", {
         taskId: claimed.taskId,
@@ -54,7 +59,12 @@ export function createCopyWorker(options: CopyWorkerOptions): CopyWorker {
       return { ran: true, taskId: claimed.taskId, status: "failed" };
     }
 
-    await options.store.finish(claimed.taskId, { status: "done", error: null, now: now() });
+    const affected = await options.store.finish(claimed.taskId, {
+      status: "done",
+      error: null,
+      now: now(),
+    });
+    logIfRecordGone(affected, claimed.taskId);
 
     return { ran: true, taskId: claimed.taskId, status: "done" };
   }
@@ -73,6 +83,14 @@ export function createCopyWorker(options: CopyWorkerOptions): CopyWorker {
   return { runOnce, recover };
 }
 
+/**
+ * `finish` 返回 0 行：这条记录已经不在了（任务被删），生成结果无处落。
+ * 留一条日志，免得「跑完了界面却没有」只能靠猜。
+ */
+function logIfRecordGone(affected: number, taskId: string): void {
+  if (affected > 0) return;
+  logger.warn("文案记录已不在，这一轮生成结果无处落", { taskId });
+}
 /** 一进程一个循环：Next 的热重载会重复求值模块，用全局标记挡住第二个定时器。 */
 const WORKER_FLAG = Symbol.for("shiguang.copy.worker");
 
@@ -131,20 +149,34 @@ export function startCopyWorker(options: StartCopyWorkerOptions = {}): () => voi
   const handle: WorkerHandle = {
     stop() {
       stopped = true;
-      if (pollTimer) clearInterval(pollTimer);
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = undefined;
+      }
     },
   };
 
   scope[WORKER_FLAG] = handle;
 
   // 先改判残留的 running，再开轮询：清理失败不能让 worker 起不来。
-  void worker
-    .recover()
-    .catch((error: unknown) => logger.error("文案 worker 启动清理失败", { error }))
-    .finally(() => {
-      if (stopped) return;
-      pollTimer = setInterval(() => void tick(), intervalMs);
-    });
+  void (async () => {
+    try {
+      const interrupted = await worker.recover();
+      if (interrupted > 0) {
+        logger.warn("启动时把残留的文案生成改判为失败", { count: interrupted });
+      }
+    } catch (error) {
+      logger.error("文案 worker 启动清理失败", { error });
+    }
+
+    if (stopped) return;
+
+    pollTimer = setInterval(() => void tick(), intervalMs);
+    // 定时器不把进程钉住：Next 的 dev server 退出时 worker 跟着走。
+    pollTimer.unref?.();
+    // 启动就先把队列跑空，不等第一个轮询周期。
+    await tick();
+  })();
 
   return handle.stop;
 }
