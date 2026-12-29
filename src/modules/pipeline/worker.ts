@@ -12,6 +12,7 @@
 import { failureFrom, failureRecord, runWithTimeout } from "@/lib/job-failure";
 import { logger } from "@/lib/logger";
 import type { TaskPurpose } from "@/modules/task/purposes";
+import type { SeamVerdict } from "@/modules/validation/seam";
 import { judgeRun } from "@/modules/validation/service";
 import { writeArtifactFile } from "./artifact";
 import {
@@ -43,6 +44,8 @@ export interface JudgeHookInput {
   readonly attempt: number;
   readonly purpose: TaskPurpose;
   readonly image: StageImage;
+  /** 折边前量好的接缝落差；没有预检的用途为 null。 */
+  readonly seam: SeamVerdict | null;
 }
 
 /**
@@ -53,7 +56,13 @@ export interface JudgeHookInput {
 export type JudgeHook = (input: JudgeHookInput) => Promise<unknown>;
 
 const defaultJudge: JudgeHook = async (input) =>
-  judgeRun({ runId: input.runId, purpose: input.purpose, image: input.image });
+  judgeRun({
+    runId: input.runId,
+    purpose: input.purpose,
+    image: input.image,
+    // 成品图已经折过首末列，落差只能用在折边前量好的那一份（MKACG-1089）。
+    seam: input.seam,
+  });
 
 export interface RunOnceResult {
   /** 这一轮有没有跑过一条执行。false 表示队列空了。 */
@@ -114,7 +123,7 @@ export function createPipelineWorker(options: PipelineWorkerOptions): PipelineWo
 
     await options.store.setTaskStatus(claimed.taskId, taskStatusForRun("running"));
 
-    const state: PipelineState = { assets: null, image: null };
+    const state: PipelineState = { assets: null, image: null, preFoldImage: null, seam: null };
     const plan = stagePlanOf(claimed.task.purpose);
 
     for (const entry of plan) {
@@ -137,6 +146,12 @@ export function createPipelineWorker(options: PipelineWorkerOptions): PipelineWo
 
         if (outcome.assets) {
           state.assets = outcome.assets;
+        }
+        if (outcome.preFoldImage) {
+          state.preFoldImage = outcome.preFoldImage;
+        }
+        if (outcome.seam) {
+          state.seam = outcome.seam;
         }
         if (entry.key === "emit") {
           await saveArtifactOf(claimed, outcome.image);
@@ -172,6 +187,7 @@ export function createPipelineWorker(options: PipelineWorkerOptions): PipelineWo
           attempt: claimed.attempt,
           purpose: claimed.task.purpose as TaskPurpose,
           image: state.image,
+          seam: state.seam,
         });
       } catch (error) {
         logger.warn("五项自检判定失败，这次执行仍按完成处理", {

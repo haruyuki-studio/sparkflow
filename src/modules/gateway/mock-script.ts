@@ -19,6 +19,11 @@ export const MOCK_SCRIPT_HINTS = {
    * mock 出图只花几毫秒，不加延时的话一次多图生成在界面上抓不到「中间进度」。
    */
   delayImageMs: "mock:delay-image-ms",
+  /**
+   * 右缘压一条亮带：首末两列色差远大于图内相邻列，接缝落差远高于阈值 1.3。
+   * 纯色图任意两列相同、落差恒为 0，验收「落差 ≥ 1.3 判未通过」需要一张真的断花的图（MKACG-1089）。
+   */
+  brokenSeam: "mock:seam-broken",
 } as const;
 
 /** 延时上限：脚本标记只用于测试，不让人把一次生成拖成几分钟。 */

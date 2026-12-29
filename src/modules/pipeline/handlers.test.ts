@@ -14,12 +14,15 @@ import {
   type PipelineState,
   type StageContext,
   type StageImage,
+  type StageOutcome,
 } from "./handlers";
 import { stagePlanOf } from "./plan";
 import type { PipelineTaskSnapshot } from "./store";
 
 import { MockImageGenerator } from "@/modules/gateway/mock";
+import { MOCK_SCRIPT_HINTS } from "@/modules/gateway/mock-script";
 import { TASK_PURPOSE_SLOTS, type TaskPurpose } from "@/modules/task/schema";
+import { measureSeamOf } from "@/modules/validation/service";
 
 /**
  * 读素材段要真读一份素材：素材 service 走磁盘与数据库，单测里换成现画的 32×32 PNG，
@@ -42,6 +45,29 @@ async function pngBytes(): Promise<Buffer> {
   return sharp({
     create: { width: 32, height: 32, channels: 3, background: { r: 200, g: 120, b: 80 } },
   })
+    .png()
+    .toBuffer();
+}
+
+/** 一张右缘压了亮带的 64×64 PNG：首末列色差远大于相邻列，落差远高于阈值。 */
+async function brokenSeamPng(): Promise<Buffer> {
+  const width = 64;
+  const height = 64;
+  const band = 8;
+  const base = await sharp({
+    create: { width, height, channels: 3, background: { r: 40, g: 90, b: 140 } },
+  })
+    .png()
+    .toBuffer();
+  return sharp(base)
+    .composite([
+      {
+        input: Buffer.alloc(band * height * 3, 0xff),
+        raw: { width: band, height, channels: 3 },
+        left: width - band,
+        top: 0,
+      },
+    ])
     .png()
     .toBuffer();
 }
@@ -79,7 +105,7 @@ function contextWith(source: PipelineAssets): StageContext {
     task: composeTask(),
     run: { id: "run-1", attempt: 1 },
     stage: stagePlanOf("compose")[1],
-    state: { assets: source, image: null },
+    state: { assets: source, image: null, preFoldImage: null, seam: null },
   };
 }
 
@@ -237,7 +263,7 @@ describe("四条用途各跑一次（mock 出图器）", () => {
       });
 
       const task = taskOf(purpose);
-      let state: PipelineState = { assets: null, image: null };
+      let state: PipelineState = { assets: null, image: null, preFoldImage: null, seam: null };
       for (const stage of stagePlanOf(purpose)) {
         const outcome = await handlers[stage.key]({
           task,
@@ -245,7 +271,12 @@ describe("四条用途各跑一次（mock 出图器）", () => {
           stage,
           state,
         });
-        state = { assets: outcome.assets ?? state.assets, image: outcome.image ?? state.image };
+        state = {
+          assets: outcome.assets ?? state.assets,
+          image: outcome.image ?? state.image,
+          preFoldImage: outcome.preFoldImage ?? state.preFoldImage,
+          seam: outcome.seam ?? state.seam,
+        };
       }
 
       expect([state.image?.width, state.image?.height]).toEqual([4096, 3072]);
@@ -270,13 +301,114 @@ describe("四条用途各跑一次（mock 出图器）", () => {
   );
 });
 
+describe("接缝落差量的是折边前的原始输出（MKACG-1089）", () => {
+  /** 四方连续任务：材质里带断花标记时 mock 就在右缘压一条亮带，落差远高于阈值。 */
+  function seamlessTask(material: string): PipelineTaskSnapshot {
+    return { ...taskOf("seamless"), material, outputSize: "1024x1024" };
+  }
+
+  /** 跑完一条四方连续，返回最终状态与每段的产出。 */
+  async function runSeamless(material: string): Promise<{
+    state: PipelineState;
+    outcomes: StageOutcome[];
+  }> {
+    const source = await pngBytes();
+    const handlers = createStageHandlers({
+      loadAssets: async () => assetsOf("seamless", source),
+      getGenerator: async () => new MockImageGenerator(),
+    });
+    const task = seamlessTask(material);
+    let state: PipelineState = { assets: null, image: null, preFoldImage: null, seam: null };
+    const outcomes: StageOutcome[] = [];
+
+    for (const stage of stagePlanOf("seamless")) {
+      const outcome = await handlers[stage.key]({
+        task,
+        run: { id: "run-1", attempt: 1 },
+        stage,
+        state,
+      });
+      outcomes.push(outcome);
+      state = {
+        assets: outcome.assets ?? state.assets,
+        image: outcome.image ?? state.image,
+        preFoldImage: outcome.preFoldImage ?? state.preFoldImage,
+        seam: outcome.seam ?? state.seam,
+      };
+    }
+
+    return { state, outcomes };
+  }
+
+  it("AC-1089-1 断花的原始输出：seamcheck 量出 ≥ 1.3，日志写清数值与结论", async () => {
+    const { state, outcomes } = await runSeamless(`TPU ${MOCK_SCRIPT_HINTS.brokenSeam}`);
+    const seamcheck = outcomes[2];
+
+    expect(seamcheck.seam?.ratio).toBeGreaterThanOrEqual(1.3);
+    expect(seamcheck.seam?.passed).toBe(false);
+    expect(seamcheck.log).toContain("原始输出接缝落差");
+    expect(seamcheck.log).toContain("未通过");
+    // 判定阶段直接落库这一份，不再重算
+    expect(state.seam).toBe(seamcheck.seam);
+  });
+
+  it("AC-1089-2 折过的成品图首末列一致、落差为 0，证明量的是折边前那张", async () => {
+    const { state } = await runSeamless(`TPU ${MOCK_SCRIPT_HINTS.brokenSeam}`);
+
+    expect(state.preFoldImage).not.toBeNull();
+    expect((await measureSeamOf(state.preFoldImage!.bytes)).ratio).toBeGreaterThanOrEqual(1.3);
+    // 折过的图首末列逐像素相同：拿它量就永远判通过，所以必须量折边前那张
+    expect((await measureSeamOf(state.image!.bytes)).ratio).toBe(0);
+  });
+
+  it("AC-1089-3 接得上的原始输出：落差在阈值以内，日志记通过", async () => {
+    const { outcomes } = await runSeamless("TPU");
+
+    expect(outcomes[2].seam?.ratio).toBe(0);
+    expect(outcomes[2].seam?.passed).toBe(true);
+    expect(outcomes[2].log).toContain("通过");
+  });
+
+  it("AC-1089-4 没有折边前的原图时退回当前这一版，不因为缺预检图就崩", async () => {
+    const handlers = createStageHandlers({ getGenerator: async () => new MockImageGenerator() });
+    const bytes = await brokenSeamPng();
+
+    const outcome = await handlers.seamcheck({
+      task: seamlessTask("TPU"),
+      run: { id: "run-1", attempt: 1 },
+      stage: stagePlanOf("seamless")[2],
+      state: {
+        assets: null,
+        image: { bytes, mimeType: "image/png", width: 64, height: 64 },
+        preFoldImage: null,
+        seam: null,
+      },
+    });
+
+    expect(outcome.seam?.passed).toBe(false);
+  });
+
+  it("AC-1089-5 这一版没有图时当场失败，说清没有可检查的图", async () => {
+    const handlers = createStageHandlers({ getGenerator: async () => new MockImageGenerator() });
+
+    await expect(
+      handlers.seamcheck({
+        task: seamlessTask("TPU"),
+        run: { id: "run-1", attempt: 1 },
+        stage: stagePlanOf("seamless")[2],
+        state: { assets: null, image: null, preFoldImage: null, seam: null },
+      }),
+    ).rejects.toThrowError(/没有可检查的图片/);
+  });
+});
+
 describe("四条用途的素材组合校验", () => {
   function contextOf(task: PipelineTaskSnapshot, purpose: TaskPurpose): StageContext {
     return {
       task,
       run: { id: "run-1", attempt: 1 },
       stage: stagePlanOf(purpose)[0],
-      state: { assets: null, image: null },
+      state: { assets: null, image: null, preFoldImage: null, seam: null },
     };
   }
 

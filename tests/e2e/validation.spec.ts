@@ -282,7 +282,7 @@ test("AC-05-1 AC-05-6 一轮未通过 → 按建议重做 → 五项全通过，
 
     // 接缝落差照算：mock 出图是纯色，落差 0，阈值 1.3。
     expect(firstView.seam).toMatchObject({ ratio: 0, threshold: 1.3, passed: true });
-    expect(firstView.seam!.display).toBe("接缝落差 0.00 · 阈值 1.3 · 通过");
+    expect(firstView.seam!.display).toBe("原始输出接缝落差 0.00 · 阈值 1.3 · 通过");
 
     // AC-05-5：评审给意见，高严重度排最前。
     expect(firstView.reviews.map((review) => review.severity)).toEqual(["high", "suggest"]);

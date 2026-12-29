@@ -109,14 +109,14 @@ describe("measureSeam", () => {
     expect(verdict).toMatchObject({ ratio: 3, threshold: 1.3, passed: false });
     expect(verdict.reason).toContain("超过阈值");
     expect(verdict.reason).toContain("断花");
-    expect(describeSeam(verdict)).toBe("接缝落差 3.00 · 阈值 1.3 · 未通过");
+    expect(describeSeam(verdict)).toBe("原始输出接缝落差 3.00 · 阈值 1.3 · 未通过");
   });
 
   it("AC-1 首末两列同色时判为通过，没有原因", () => {
     const verdict = measureSeam(gridOf([shade(120), shade(0), shade(120)], 1));
 
     expect(verdict).toMatchObject({ ratio: 0, passed: true, reason: null });
-    expect(describeSeam(verdict)).toBe("接缝落差 0.00 · 阈值 1.3 · 通过");
+    expect(describeSeam(verdict)).toBe("原始输出接缝落差 0.00 · 阈值 1.3 · 通过");
   });
 
   it("比值保留两位小数，阈值按原样显示", () => {
@@ -136,7 +136,7 @@ describe("measureSeam", () => {
 
     expect(verdict.ratio).toBe(1.3);
     expect(verdict.passed).toBe(false);
-    expect(describeSeam(verdict)).toBe("接缝落差 1.30 · 阈值 1.3 · 未通过");
+    expect(describeSeam(verdict)).toBe("原始输出接缝落差 1.30 · 阈值 1.3 · 未通过");
     // 原因里的三个数取自同一次计算：5.2 ÷ 4.0 = 1.30。
     expect(verdict.reason).toContain("首末两列的平均色差 5.2");
     expect(verdict.reason).toContain("相邻列平均色差 4.0 的 1.30 倍");

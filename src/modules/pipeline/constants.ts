@@ -48,7 +48,7 @@ export const STAGE_KEY_ACTIONS: Record<StageKey, string> = {
   tile: "把图案做成上下左右都能接上的可平铺图，四边对花",
   scene: "按场景风格生成承载图案的场景图（桌布、床品、窗帘等），图案从图案源图取",
   selfcheck: "落盘前预检接缝连续性与光影统一性，给出数值决定这一版要不要落盘",
-  seamcheck: "落盘前计算接缝落差并与阈值比较，不值得落盘就当场失败",
+  seamcheck: "在折成可平铺图之前量出原始输出的接缝落差并写进日志，达到阈值只记为未通过，不拦落盘",
   enlight: "把整图光照统一到同一方向的主光与色温",
   emit: "按输出尺寸落盘成品图，记录 artifact",
 };
@@ -89,7 +89,7 @@ export const PURPOSE_STAGE_LOGS: Record<TaskPurpose, readonly [string, string, s
   seamless: [
     "已读取图案源图",
     "生成四方连续单元并检查跨边界续接",
-    "计算接缝落差与肌理均匀度",
+    "计算接缝落差",
     "输出可平铺材质图",
   ],
   scene: [

@@ -15,6 +15,8 @@ import { compressForReferenceImage, readImageDimensions } from "@/modules/gatewa
 import type { GenerateImageInput, ImageGenerator } from "@/modules/gateway/image-types";
 import { resolveImageGenerator } from "@/modules/gateway/service";
 import { TASK_PURPOSE_LABELS, type TaskPurpose } from "@/modules/task/schema";
+import { describeSeam, type SeamVerdict } from "@/modules/validation/seam";
+import { measureSeamOf } from "@/modules/validation/service";
 import { PIPELINE_ERROR_CODES, type StageKey } from "./constants";
 import { assetsLineOf, outputSpecOf, promptParamsOf, purposePathOf } from "./paths";
 import type { StagePlanEntry } from "./plan";
@@ -47,10 +49,17 @@ export interface PipelineAssets {
   primary: AssetImage;
 }
 
-/** 段与段之间传的东西：素材与当前图。 */
+/** 段与段之间传的东西：素材、当前图、折边前的原图与已经量好的接缝落差。 */
 export interface PipelineState {
   assets: PipelineAssets | null;
   image: StageImage | null;
+  /**
+   * 折边之前的成品图（`tile` 段的上游原图）。
+   * 接缝落差只能在这张图上量：折过首末列的图首末列逐像素相同，落差恒为 0（MKACG-1089）。
+   */
+  preFoldImage: StageImage | null;
+  /** `seamcheck` 量出来的接缝落差；判定阶段直接落库这一份，不重算。 */
+  seam: SeamVerdict | null;
 }
 
 export interface StageContext {
@@ -69,6 +78,10 @@ export interface StageOutcome {
   image?: StageImage;
   /** 素材只在 `read` 段补齐。 */
   assets?: PipelineAssets;
+  /** 折边之前的原图，只有 `tile` 段给：接缝落差要在这张图上量。 */
+  preFoldImage?: StageImage;
+  /** 这一版量出来的接缝落差，只有 `seamcheck` 段给。 */
+  seam?: SeamVerdict;
 }
 
 export type StageHandler = (context: StageContext) => Promise<StageOutcome>;
@@ -220,11 +233,13 @@ export function createStageHandlers(deps: StageHandlerDeps = {}): StageHandlers 
   /**
    * 四方连续：出图之后再折一次首末列与首末行，成品才是真的能平铺的图。
    * 折的只是边缘一条窄带，图中间的内容不动（`tiling.ts`）。
+   *
+   * 折边前的原图一并交出去：折过的图首末列逐像素相同，接缝落差只能在这张原图上量。
    */
-  const tileStage: StageHandler = async (context) => ({
-    log: context.stage.logHint,
-    image: await tileable(await repaint(context)),
-  });
+  const tileStage: StageHandler = async (context) => {
+    const raw = await repaint(context);
+    return { log: context.stage.logHint, image: await tileable(raw), preFoldImage: raw };
+  };
 
   return {
     read: async (context) => {
@@ -241,9 +256,16 @@ export function createStageHandlers(deps: StageHandlerDeps = {}): StageHandlers 
       requireImage(context);
       return { log: context.stage.logHint };
     },
+    /**
+     * 接缝自检：量折边**之前**那张原图的落差，把数值写进这一段的日志。
+     *
+     * 阈值只是质量信号：达到阈值记为未通过、由五项自检的「接缝连续」带出原因，
+     * 成品图照样落盘、下载按钮照样可点（MKACG-1089）。
+     */
     seamcheck: async (context) => {
-      requireImage(context);
-      return { log: context.stage.logHint };
+      const image = context.state.preFoldImage ?? requireImage(context);
+      const seam = await measureSeamOf(image.bytes);
+      return { log: `${context.stage.logHint}（${describeSeam(seam)}）`, seam };
     },
     emit: async (context) => ({
       log: context.stage.logHint,

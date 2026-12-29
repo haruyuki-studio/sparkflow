@@ -124,9 +124,14 @@ export function measureSeam(
   };
 
 }
-/** 界面上那一行：接缝落差 x.xx · 阈值 1.3 · 通过 / 未通过。 */
+/**
+ * 界面上那一行：原始输出接缝落差 x.xx · 阈值 1.3 · 通过 / 未通过。
+ *
+ * 前缀写「原始输出」是因为量的是折边**之前**那张图：落盘的成品图已经折过首末列，
+ * 落差恒为 0，界面上的这个数不能让人误以为是成品的接缝（MKACG-1089）。
+ */
 export function describeSeam(verdict: SeamVerdict): string {
-  return `接缝落差 ${verdict.ratio.toFixed(2)} · 阈值 ${formatThreshold(verdict.threshold)} · ${
+  return `原始输出接缝落差 ${verdict.ratio.toFixed(2)} · 阈值 ${formatThreshold(verdict.threshold)} · ${
     verdict.passed ? "通过" : "未通过"
   }`;
 }
