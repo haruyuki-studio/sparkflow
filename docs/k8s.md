@@ -53,7 +53,7 @@ kubectl -n sparkflow logs deploy/sparkflow --tail=40
 | `DATABASE_URL` | `base/secret.yaml` | 必填；`postgresql://sparkflow:<口令>@db:5432/sparkflow` |
 | `AUTH_SECRET` | `base/secret.yaml` | 必填，至少 32 个字符（`openssl rand -base64 48`） |
 | `UPLOAD_DIR` | `base/configmap.yaml`（`env`） | `/data/uploads`，挂同一个 PVC 的 `uploads/` 子目录 |
-| `GENERATION_ADAPTER` | `base/configmap.yaml`（`env`） | `real` 走真实模型；`mock` 只用于自动化验收 |
+| `GENERATION_ADAPTER` | `base/configmap.yaml`（`env`） | `real` 走真实模型（由项目负责人手动验收）；`mock` 用于开发与自动化验收 |
 | `TRUST_PROXY` | `base/configmap.yaml`（`env`） | 前面有 traefik 时为 `true`，登录限速按 `x-forwarded-for` 首段取来源 |
 | `NODE_ENV` / `TZ` | `base/configmap.yaml`（`env`） | `production` / `Asia/Shanghai` |
 | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_<口令>` | `base/configmap.yaml`（`db`） | 库名、账号、口令；db StatefulSet 与 pg-dump CronJob 共用 |
