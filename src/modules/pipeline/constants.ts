@@ -142,4 +142,6 @@ export const PIPELINE_ERROR_CODES = {
   superseded: "PIPELINE_SUPERSEDED",
   /** 处理器抛出的非预期异常。 */
   stageFailed: "STAGE_FAILED",
+  /** 成品图写不进磁盘：目录只读、权限不足或空间用尽（MKACG-1083）。 */
+  artifactWriteFailed: "ARTIFACT_WRITE_FAILED",
 } as const;

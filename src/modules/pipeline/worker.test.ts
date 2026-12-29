@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { STAGE_KEY_LABELS, STAGE_KEYS, type StageKey } from "./constants";
+import { StageError } from "@/lib/job-failure";
+import { PIPELINE_ERROR_CODES, STAGE_KEY_LABELS, STAGE_KEYS, type StageKey } from "./constants";
 import type { StageHandler, StageHandlers, StageImage } from "./handlers";
 import { createPipelineWorker, type JudgeHookInput } from "./worker";
 import type { ArtifactInput, ClaimedRun, PipelineStore, PipelineTaskSnapshot } from "./store";
@@ -223,6 +224,39 @@ describe("createPipelineWorker", () => {
 
     const failed = run.stages[1];
     expect(failed.error).toMatchObject({ message: "上游拒绝了这次生成" });
+  });
+
+  it("AC-1083-4 落盘失败：段与执行记业务码与中文原因，不记服务器路径", async () => {
+    const run = memoryRun();
+    const memory = createMemoryStore(run);
+    const denied = Object.assign(
+      new Error("EACCES: permission denied, open '/srv/sparkflow/data/uploads/artifacts/run-1/attempt-1.png'"),
+      { code: "EACCES" },
+    );
+    const worker = createPipelineWorker({
+      store: memory.store,
+      handlers: happyHandlers(),
+      writeArtifact: async () => {
+        throw new StageError(
+          PIPELINE_ERROR_CODES.artifactWriteFailed,
+          "成品图写不进磁盘目录，请检查上传目录权限与可用空间",
+          { cause: denied },
+        );
+      },
+      judge: noJudge,
+    });
+
+    const result = await worker.runOnce();
+
+    expect(result.status).toBe("failed");
+    const recorded = run.stages[3].error as { code: string; message: string };
+    expect(recorded).toMatchObject({
+      code: "ARTIFACT_WRITE_FAILED",
+      message: "成品图写不进磁盘目录，请检查上传目录权限与可用空间",
+    });
+    expect(recorded.message).not.toContain("EACCES");
+    expect(recorded.message).not.toContain("/srv");
+    expect(memory.artifacts).toHaveLength(0);
   });
 
   it("emit 没有交出成品图时判这次执行失败", async () => {
