@@ -4,6 +4,10 @@
  * 这里只做「开一次执行」「列执行记录」，真正的推进在 `worker.ts`：
  * 请求线程入队后立刻返回，界面靠轮询 `listRuns` 读阶段进度。
  */
+import { readFile } from "node:fs/promises";
+import sharp from "sharp";
+import { logger } from "@/lib/logger";
+import { resolveStoragePath } from "@/lib/storage";
 import { failureRecord } from "@/lib/job-failure";
 import { getTask } from "@/modules/task/service";
 import { PIPELINE_ERROR_CODES } from "./constants";
@@ -13,6 +17,7 @@ import {
   createRunRecord,
   failActiveRunRecords,
   findArtifactByRunRecord,
+  listDoneArtifactRecords,
   listRunRecords,
   listRunStageRecords,
   nextAttemptOf,
@@ -20,6 +25,11 @@ import {
   type RunRecord,
   type RunStageRecord,
 } from "./repo";
+import {
+  composeLongImage,
+  LONG_IMAGE_MAX_SOURCES,
+  tooFewLongImageSources,
+} from "./long-image";
 
 export interface RunView {
   id: string;
@@ -143,5 +153,55 @@ export async function startRun(taskId: string): Promise<RunDetail> {
     plan.map((entry) => entry.key),
   );
   return withDetail(record);
+}
+
+/** 商品长图的字节与内容类型。 */
+export interface LongImageBytes {
+  bytes: Buffer;
+  mimeType: string;
+}
+
+/**
+ * 合成商品长图（`docs/prd/03-tasks.md` MUST 9）。
+ *
+ * 来源是同一任务所有「已完成」执行的成品图，按 attempt 升序拼接；`width` 是界面缩略用的
+ * `?w=`，只缩小不放大。长图实时算、不落库：重做多出一张成品图后，长图立刻跟着变，
+ * 也就没有「库里存的和成品图不一致」这种要维护的状态。
+ */
+export async function getLongImage(taskId: string, width: number | null): Promise<LongImageBytes> {
+  // 任务不存在时报 404，而不是把「没有成品图」说成 409。
+  await getTask(taskId);
+
+  const records = await listDoneArtifactRecords(taskId);
+  if (records.length < 2) {
+    throw tooFewLongImageSources();
+  }
+
+  const used = records.slice(0, LONG_IMAGE_MAX_SOURCES);
+  if (records.length > used.length) {
+    logger.info("商品长图只取前几张成品图", {
+      taskId,
+      kept: used.length,
+      dropped: records.length - used.length,
+    });
+  }
+
+  const sources = await Promise.all(
+    used.map(async (record) => ({
+      bytes: await readFile(resolveStoragePath(record.storageKey)),
+      width: record.width,
+      height: record.height,
+    })),
+  );
+  const composed = await composeLongImage(sources);
+
+  const bytes = width
+    ? await sharp(composed.bytes)
+        .resize({ width, withoutEnlargement: true })
+        .png()
+        .toBuffer()
+    : composed.bytes;
+
+  return { bytes, mimeType: "image/png" };
 }
 

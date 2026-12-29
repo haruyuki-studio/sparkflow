@@ -243,6 +243,20 @@ export async function findArtifactRecord(id: string): Promise<ArtifactRecord | n
   return getDb().artifact.findUnique({ where: { id }, select: ARTIFACT_SELECT });
 }
 
+/**
+ * 同一任务所有「已完成」执行留下的成品图，按 attempt 升序。
+ *
+ * 商品长图按这个顺序竖向拼接：attempt 就是用户看到的第几次生成，与界面上的执行历史一致。
+ * 只认 `status = "done"`——失败或进行中的执行没有成品图，不该混进长图。
+ */
+export async function listDoneArtifactRecords(taskId: string): Promise<ArtifactRecord[]> {
+  return getDb().artifact.findMany({
+    where: { run: { taskId, status: "done" } },
+    select: ARTIFACT_SELECT,
+    orderBy: { run: { attempt: "asc" } },
+  });
+}
+
 /** Prisma 的 Json 列不接受 undefined 与自定义 Error 实例，统一收成可读对象再写。 */
 function toJson(value: unknown): JsonWrite {
   if (value === null || value === undefined) {

@@ -33,6 +33,8 @@ export interface TaskDetailArtifactProps {
   ratio: string | null;
   /** 最近一次执行；没执行过时是 null。 */
   initialRun: RunDetail | null;
+  /** 这个任务已完成执行留下的成品图总数；少于两张就合成不了商品长图。 */
+  artifactCount: number;
   seam: ValidationSeamView | null;
 }
 
@@ -41,12 +43,15 @@ export function TaskDetailArtifact({
   purpose,
   ratio,
   initialRun,
+  artifactCount,
   seam,
 }: TaskDetailArtifactProps) {
   const router = useRouter();
   const [run, setRun] = useState<RunDetail | null>(initialRun);
   /** 四方连续的平铺预览：单张看构图，3×3 看接缝。 */
   const [tiled, setTiled] = useState(false);
+  /** 商品长图按需展开：不点就不合成，省掉一次整图的读盘与解码。 */
+  const [longImageOpen, setLongImageOpen] = useState(false);
 
   const active = run ? isActive(run.status) : false;
 
@@ -85,6 +90,9 @@ export function TaskDetailArtifact({
   const artifact = run?.artifact ?? null;
   const progress = run?.progress ?? null;
   const seamless = purpose === "seamless";
+  // 长图是「多张成品图」的派生物：一张不叫长图，按钮置灰并把原因写在面板里。
+  const canComposeLongImage = artifactCount >= 2;
+  const longImageUrl = `/api/tasks/${taskId}/long-image`;
   const seamNote = seamless ? seamNoteOf(seam) : null;
   const failedStage = run?.stages.find((stage) => stage.status === "failed") ?? null;
   // 失败原因与向导第 3 步说同一句（MKACG-1086 AC-2）：详情页也要说清为什么没出图。
@@ -124,6 +132,16 @@ export function TaskDetailArtifact({
           </button>
         </>
       ) : null}
+      <button
+        type="button"
+        className={buttonClass({ variant: "secondary", size: "sm" })}
+        disabled={!canComposeLongImage}
+        aria-expanded={canComposeLongImage && longImageOpen}
+        onClick={() => setLongImageOpen((open) => !open)}
+        data-testid="long-image-generate"
+      >
+        {longImageOpen ? "收起长图" : "生成商品长图"}
+      </button>
     </>
   );
 
@@ -162,6 +180,37 @@ export function TaskDetailArtifact({
             </span>
           )}
         </div>
+
+        {artifact && !canComposeLongImage ? (
+          <p className="mt-2 text-footnote text-ink-tertiary" data-testid="long-image-hint">
+            至少要两张成品图才能合成商品长图
+          </p>
+        ) : null}
+
+        {canComposeLongImage && longImageOpen ? (
+          <div className="mt-3 space-y-2">
+            <div className="max-h-[60vh] overflow-y-auto rounded-lg border border-line bg-soft">
+              {/* eslint-disable-next-line @next/next/no-img-element -- 鉴权读盘经接口，next/image 拿不到会话 */}
+              <img
+                src={`${longImageUrl}?w=${PREVIEW_WIDTH}`}
+                alt="商品长图"
+                className="w-full"
+                data-testid="long-image-preview"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-footnote text-ink-tertiary">商品长图 · 按执行顺序拼接</span>
+              <a
+                className={buttonClass({ variant: "secondary", size: "sm" })}
+                href={longImageUrl}
+                download="商品长图.png"
+                data-testid="long-image-download"
+              >
+                下载长图
+              </a>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {failureMessage ? (
