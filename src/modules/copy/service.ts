@@ -58,6 +58,12 @@ export interface CopyDocEntryView {
   allText: string;
 }
 
+/**
+ * 刚生成完的那一份：`doc` 一定在，调用方不用再判空；
+ * `job` 也一定没有（生成已经跑完，队列记录删了）。
+ */
+export type CopyDocGeneratedView = Omit<CopyDocEntryView, "doc"> & { doc: CopyDocRecord };
+
 export async function getCopyDoc(taskId: string): Promise<CopyDocView | null> {
   return findCopyDocRecord(taskId);
 }
@@ -177,7 +183,7 @@ export interface GenerateCopyDocOptions {
 export async function generateCopyDoc(
   taskId: string,
   options: GenerateCopyDocOptions = {},
-): Promise<CopyDocEntryView> {
+): Promise<CopyDocGeneratedView> {
   const task = await getTask(taskId);
   if (task.status !== "done") {
     throw AppError.validationFailed("任务还没有完成，执行完成后再生成文案", {
@@ -207,7 +213,9 @@ export async function generateCopyDoc(
   );
   if (notes.length > 0) logger.info("文案按规则修正后入库", { taskId, notes });
 
-  return toEntryView(task, await upsertCopyDocRecord({ taskId, ...draft }), undefined);
+  const doc = await upsertCopyDocRecord({ taskId, ...draft });
+
+  return { ...toEntryView(task, doc, undefined), doc };
 }
 
 /**

@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { StageError } from "@/lib/job-failure";
+import { logger } from "@/lib/logger";
 import { COPY_JOB_ERROR_CODES } from "./constants";
 import type { CopyJobRecord } from "./repo";
 import type { ClaimedCopyJob, CopyJobStore } from "./store";
-import { createCopyWorker } from "./worker";
+import { createCopyWorker, startCopyWorker } from "./worker";
 
 /**
  * 文案生成 worker 的推进顺序与失败处置（docs/prd/06 MUST 6；AGENTS.md 硬性规则 7）。
@@ -73,6 +74,9 @@ function pendingJob(taskId: string): CopyJobRecord {
 }
 
 describe("文案生成 worker", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it("队列空时这一轮什么都不跑", async () => {
     const store = memoryStore();
     const worker = createCopyWorker({ store, generate: async () => undefined, now: () => NOW });
@@ -127,5 +131,44 @@ describe("文案生成 worker", () => {
     expect(failed?.status).toBe("failed");
     expect(failed?.error).toMatchObject({ code: COPY_JOB_ERROR_CODES.interrupted });
     expect(`${(failed?.error as { message: string }).message}`).toContain("中断");
+  });
+
+  it("记录已经被删时 finish 拿到 0 行，留一条日志说明结果无处落", async () => {
+    const store = memoryStore([pendingJob("task-gone")]);
+    store.finish = async () => 0;
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    const worker = createCopyWorker({ store, generate: async () => undefined, now: () => NOW });
+
+    expect(await worker.runOnce()).toEqual({ ran: true, taskId: "task-gone", status: "done" });
+
+    expect(warn).toHaveBeenCalledWith("文案记录已不在，这一轮生成结果无处落", {
+      taskId: "task-gone",
+    });
+  });
+
+  it("启动先把残留的生成中改判为失败，再把排队的跑掉，不用等第一个周期（MUST 6）", async () => {
+    const store = memoryStore([
+      { ...pendingJob("task-boot-stale"), status: "running" },
+      pendingJob("task-boot-queued"),
+    ]);
+    const generated: string[] = [];
+
+    const stop = startCopyWorker({
+      store,
+      generate: async (taskId) => {
+        generated.push(taskId);
+      },
+      pollIntervalMs: 60_000,
+    });
+
+    // 首轮是启动时立刻发起的，让出一轮事件循环等它落地。
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    stop();
+
+    // 残留那条先被改判成失败，随后首轮就把排队的跑掉了。
+    expect(store.jobs.get("task-boot-stale")?.status).toBe("failed");
+    expect(generated).toEqual(["task-boot-queued"]);
+    // 跑完这条队列就空了：说明首轮 tick 真的跑过，不是等到了周期（周期设成了一分钟）。
+    expect(store.jobs.has("task-boot-queued")).toBe(false);
   });
 });

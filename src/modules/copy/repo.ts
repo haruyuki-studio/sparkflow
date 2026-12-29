@@ -109,20 +109,28 @@ export async function listCopyJobRecords(): Promise<CopyJobRecord[]> {
  * 已经排着或正在跑的不要重排 —— 同一任务同时只会有一份文案，重排只会白调一次上游。
  */
 export async function upsertCopyJobRecord(taskId: string, now: Date): Promise<CopyJobRecord> {
-  const existing = await findCopyJobRecord(taskId);
-  if (existing && existing.status !== "failed") return existing;
-
-  const row = await getDb().copyJob.upsert({
-    where: { taskId },
-    create: { taskId, status: "pending", requestedAt: now },
-    update: { status: "pending", error: toJson(null), requestedAt: now, finishedAt: null },
-    select: COPY_JOB_SELECT,
+  // 上一次失败过才重置回 pending：一条带条件的更新就够，已排着或正在跑的记录不动。
+  await getDb().copyJob.updateMany({
+    where: { taskId, status: "failed" },
+    data: { status: "pending", error: toJson(null), requestedAt: now, finishedAt: null },
   });
-  return toJobRecord(row);
+
+  // 没有记录就插一条：`skipDuplicates` 是 `ON CONFLICT DO NOTHING`，并发连点时
+  // 后到的那个只是落空，不会撞主键（`upsert` 自己要先读后写，挡不住这种并发）。
+  await getDb().copyJob.createMany({
+    data: [{ taskId, status: "pending", requestedAt: now }],
+    skipDuplicates: true,
+  });
+
+  // 上面两步刚保证过这条记录在；真读到空只可能是同时被删掉了。
+  const record = await findCopyJobRecord(taskId);
+  if (!record) throw new Error(`文案队列记录写入后读不到：${taskId}`);
+
+  return record;
 }
 
 /** 认领最早入队的一条：只有仍是 pending 的行才改判得动，0 行说明被别处拿走。 */
-export async function claimCopyJobRecord(now: Date): Promise<CopyJobRecord | null> {
+export async function claimCopyJobRecord(): Promise<CopyJobRecord | null> {
   const pending = await getDb().copyJob.findFirst({
     where: { status: "pending" },
     select: COPY_JOB_SELECT,
