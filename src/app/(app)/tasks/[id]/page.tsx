@@ -54,6 +54,8 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
 
   const blocks = copyDoc ? copyBlocks(copyDoc) : [];
   const latestRun = runs[0] ?? null;
+  /** 商品长图要几张成品图才成立，所以总数在服务端算好传下去。 */
+  const artifactCount = runs.filter((run) => run.artifact !== null).length;
   /** 设置里「完成后自动生成文案」关掉时，右栏要有手动生成入口（PRD AC-06-6）。 */
   const autoCopy = settings.autoCopy !== false;
   const hasCopy = copyDoc !== null && blocks.length > 0;
@@ -91,6 +93,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
             purpose={task.purpose}
             ratio={task.ratio}
             initialRun={latestRun}
+            artifactCount={artifactCount}
             seam={validation.seam}
           />
           <TaskDetailChecks validation={validation} />
