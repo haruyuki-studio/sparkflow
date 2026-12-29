@@ -87,7 +87,7 @@ export interface SeamNote {
  */
 export function seamNoteOf(seam: { display: string; passed: boolean } | null): SeamNote {
   if (!seam) {
-    return { text: "接缝落差未判定", tone: "warning" };
+    return { text: "原始输出接缝落差未判定", tone: "warning" };
   }
   return { text: seam.display, tone: seam.passed ? "positive" : "danger" };
 }

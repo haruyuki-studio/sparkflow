@@ -61,6 +61,11 @@ export interface JudgeRequest {
   readonly runId: string;
   readonly purpose: TaskPurpose;
   readonly image: JudgeImage;
+  /**
+   * 已经量过的接缝落差：四方连续在折边**之前**量好交进来（`handlers.ts` 的 `seamcheck`）。
+   * 不传就按 `image` 现算 —— 但那张图已经折过首末列，落差恒为 0，只有预检没跑过时才走这条路。
+   */
+  readonly seam?: SeamVerdict | null;
 }
 
 export interface JudgeDeps {
@@ -101,12 +106,21 @@ export async function judgeRun(request: JudgeRequest, deps: JudgeDeps = {}): Pro
   return { checks: outcomes.length, reviews, seam: seam !== null };
 }
 
+/**
+ * 量一张图的接缝落差：解码 → 公式，不落库。
+ *
+ * 判定与落盘前预检共用这一个入口，于是「折边前量的那个数」和「落库的那个数」是同一套算法。
+ */
+export async function measureSeamOf(bytes: Uint8Array): Promise<SeamVerdict> {
+  return measureSeam(await decodePixelGrid(bytes));
+}
+
 /** 接缝落差：只有四方连续算并落库（PRD MUST 4；贴图合成的接缝预检在 `handlers.ts`）。 */
 async function judgeSeamOf(request: JudgeRequest): Promise<SeamVerdict | null> {
   if (request.purpose !== "seamless") return null;
 
-  const grid = await decodePixelGrid(request.image.bytes);
-  const verdict = measureSeam(grid);
+  // 处理器在折边前量过就沿用那一份：成品图已经折过，再算一次只会得到 0（MKACG-1089）。
+  const verdict = request.seam ?? (await measureSeamOf(request.image.bytes));
   await saveSeamResult(request.runId, verdict);
   return verdict;
 }
@@ -214,7 +228,7 @@ export interface ValidationSeamView {
   readonly threshold: number;
   readonly passed: boolean;
   readonly reason: string | null;
-  /** 「接缝落差 x.xx · 阈值 1.3 · 通过 / 未通过」。 */
+  /** 「原始输出接缝落差 x.xx · 阈值 1.3 · 通过 / 未通过」。 */
   readonly display: string;
 }
 

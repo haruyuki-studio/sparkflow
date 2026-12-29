@@ -131,6 +131,54 @@ describe("自检与评审记录（集成）", () => {
     expect(record).toMatchObject({ ratio: 1.1, threshold: 1.3, passed: true });
   });
 
+  test("AC-1089 折边前量好的落差直接落库，不按折过的图重算", async () => {
+    const taskId = await seedTask("seamless");
+    const runId = await seedDoneRun(taskId, "seamless");
+
+    // 折过的成品图首末列逐像素相同，现算只会得到 0；worker 交进来的是折边前量好的那一份。
+    const image = {
+      bytes: await sharp({
+        create: { width: 8, height: 8, channels: 3, background: { r: 40, g: 60, b: 80 } },
+      })
+        .png()
+        .toBuffer(),
+      mimeType: "image/png",
+    };
+    const seam = {
+      ratio: 2.5,
+      threshold: 1.3,
+      passed: false,
+      reason: "右缘大花未跨边界续接，平铺会出现断花",
+    };
+    const analyzer: VisionAnalyzer = {
+      analyzeImage: async () =>
+        JSON.stringify({
+          checks: judgedItemsOf("seamless").map((item) => ({
+            key: item.key,
+            passed: true,
+            reason: "",
+          })),
+        }),
+    };
+
+    await judgeRun({ runId, purpose: "seamless", image, seam }, { analyzer, reviewMode: false });
+
+    // 落库的是折边前那份数值，不是对折过的图现算出来的 0。
+    expect(await findSeamResult(runId)).toMatchObject({ ratio: 2.5, threshold: 1.3, passed: false });
+
+    const view = await getValidation(taskId);
+    expect(view.seam?.display).toBe("原始输出接缝落差 2.50 · 阈值 1.3 · 未通过");
+    // 引用接缝落差的项跟着未通过并带上原因：视觉判定说通过也盖不过它。
+    expect(
+      view.checks
+        .filter((check) => check.name === "接缝连续" || check.name === "四方连续达标")
+        .map((check) => [check.name, check.passed, check.reason]),
+    ).toEqual([
+      ["接缝连续", false, "右缘大花未跨边界续接，平铺会出现断花"],
+      ["四方连续达标", false, "右缘大花未跨边界续接，平铺会出现断花"],
+    ]);
+  });
+
   test("没有判定记录时五项都是未判定，绝不算通过", async () => {
     const taskId = await seedTask("compose");
     await seedDoneRun(taskId, "compose");
@@ -170,7 +218,7 @@ describe("自检与评审记录（集成）", () => {
       ["图案比例", false],
       ["四方连续达标", null],
     ]);
-    expect(view.seam?.display).toBe("接缝落差 1.60 · 阈值 1.3 · 未通过");
+    expect(view.seam?.display).toBe("原始输出接缝落差 1.60 · 阈值 1.3 · 未通过");
     expect(view.needsDecision).toBe(true);
   });
 

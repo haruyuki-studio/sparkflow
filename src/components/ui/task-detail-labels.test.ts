@@ -67,7 +67,7 @@ describe("接缝落差条（AC-2）", () => {
   });
 
   it("没有接缝记录时写未判定，不写通过（AC-05-8）", () => {
-    expect(seamNoteOf(null)).toEqual({ text: "接缝落差未判定", tone: "warning" });
+    expect(seamNoteOf(null)).toEqual({ text: "原始输出接缝落差未判定", tone: "warning" });
   });
 });
 

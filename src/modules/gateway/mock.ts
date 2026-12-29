@@ -7,7 +7,8 @@
  *
  * 失败按脚本标记触发（`mock:fail-image-all`）：标记只能出现在提示词里，
  * 而提示词里唯一来自用户的部分是材质与场景风格，所以 e2e 把标记填进材质
- * 就能驱动真实的失败路径，不需要测试接口。
+ * 就能驱动真实的失败路径，不需要测试接口。断花标记（`mock:seam-broken`）同理：
+ * 它在右缘压一条亮带，于是接缝落差真的超过阈值，验收不必等真实网关。
  */
 import sharp from "sharp";
 import { StageError } from "@/lib/job-failure";
@@ -61,6 +62,47 @@ export function mockColorOf(prompt: string): { r: number; g: number; b: number }
     b: 64 + ((hash >> 16) & 0x7f),
   };
 }
+/** 断花亮带占宽度的比例：够宽才盖得住折边那条窄带，右缘的图案才不会跟着折过去。 */
+const SEAM_EDGE_RATIO = 0.1;
+
+/**
+ * 画一张 mock 图：纯色底，带断花标记时在右缘压一条白色亮带。
+ *
+ * 亮带让首末两列的色差远大于图内相邻列的平均色差，接缝落差因此远高于阈值 1.3 ——
+ * 验收「≥ 1.3 判未通过」用的就是这张图（`mock:seam-broken`，MKACG-1089）。
+ */
+async function renderMockImage(options: {
+  width: number;
+  height: number;
+  color: { r: number; g: number; b: number };
+  brokenSeam: boolean;
+}): Promise<Buffer> {
+  const image = sharp({
+    create: {
+      width: options.width,
+      height: options.height,
+      channels: 3,
+      background: options.color,
+    },
+  });
+
+  if (!options.brokenSeam) {
+    return image.png().toBuffer();
+  }
+
+  const band = Math.max(1, Math.round(options.width * SEAM_EDGE_RATIO));
+  return image
+    .composite([
+      {
+        input: Buffer.alloc(band * options.height * 3, 0xff),
+        raw: { width: band, height: options.height, channels: 3 },
+        left: options.width - band,
+        top: 0,
+      },
+    ])
+    .png()
+    .toBuffer();
+}
 
 export class MockImageGenerator implements ImageGenerator {
   async generate(input: GenerateImageInput): Promise<GeneratedImage[]> {
@@ -85,11 +127,12 @@ export class MockImageGenerator implements ImageGenerator {
 
     const { width, height } = parseMockSize(input.size);
     const { r, g, b } = mockColorOf(input.prompt);
-    const bytes = await sharp({
-      create: { width, height, channels: 3, background: { r, g, b } },
-    })
-      .png()
-      .toBuffer();
+    const bytes = await renderMockImage({
+      width,
+      height,
+      color: { r, g, b },
+      brokenSeam: hasMockHint(input.prompt, MOCK_SCRIPT_HINTS.brokenSeam),
+    });
 
     return [{ bytes, mimeType: "image/png", width, height }];
   }

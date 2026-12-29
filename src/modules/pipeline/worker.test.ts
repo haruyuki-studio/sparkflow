@@ -324,7 +324,9 @@ describe("createPipelineWorker", () => {
     const result = await worker.runOnce();
 
     expect(result).toEqual({ ran: true, runId: "run-1", status: "done" });
-    expect(judged).toEqual([{ runId: "run-1", attempt: 1, purpose: "compose", image: PNG }]);
+    expect(judged).toEqual([
+      { runId: "run-1", attempt: 1, purpose: "compose", image: PNG, seam: null },
+    ]);
     // 判定发生在成品图落盘之后、执行改判完成之前。
     expect(memory.calls.slice(-3)).toEqual(["done:emit", "judge", "run:done"]);
     expect(memory.artifacts).toHaveLength(1);

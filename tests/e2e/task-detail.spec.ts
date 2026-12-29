@@ -1,5 +1,9 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import pg from "pg";
+import sharp from "sharp";
 import { ensureAccount, loginInBrowser } from "./support/auth";
 
 /**
@@ -15,10 +19,13 @@ import { ensureAccount, loginInBrowser } from "./support/auth";
  *
  * 任务用真接口造：素材走 `POST /api/assets` 上传真图，任务走 `POST /api/tasks`，
  * 执行走 `POST /api/tasks/[id]/runs`。这样详情页读到的每一块数据都来自线上那条链路。
- * mock 出图是纯色，接缝落差恒为 0，所以接缝两项通过、其余三项没有视觉结论（AC-05-8 的未判定态）。
+ * mock 出图默认是纯色，接缝落差恒为 0，所以接缝两项通过、其余三项没有视觉结论（AC-05-8 的未判定态）；
+ * 材质里写 `mock:seam-broken` 时 mock 在右缘压一条亮带，落差真的超过阈值（MKACG-1089）。
  */
 
 const shots = path.join("test-results", "shots");
+
+const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR ?? "./data/uploads");
 
 /** 1×1 的 PNG：只要能过魔数判定并渲染成一块颜色即可，用例不比对像素。 */
 const PNG_1X1 = Buffer.from(
@@ -76,6 +83,78 @@ async function createSeamlessTask(
   expect(created.status(), "创建任务应成功").toBe(201);
   const body = (await created.json()) as { data: { task: TaskBody } };
   return { task: body.data.task, assetId: uploaded.data.asset.id };
+}
+
+/** 每次连库做完就关：夹具只在建任务与清库时用。 */
+async function withDb<T>(run: (client: pg.Client) => Promise<T>): Promise<T> {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) throw new Error("e2e 需要 DATABASE_URL");
+  const client = new pg.Client({ connectionString });
+  await client.connect();
+  try {
+    return await run(client);
+  } finally {
+    await client.end();
+  }
+}
+
+interface Seeded {
+  taskId: string;
+  assetId: string;
+  storageKey: string;
+  title: string;
+}
+
+/**
+ * 夹具：一条四方连续任务 + 图案源图，直连测试库插入。
+ *
+ * 材质质感在接口上是枚举（TPU / 复合布 / 仿布 / 棉麻），塞不进 mock 脚本标记，
+ * 所以这里照 `pipeline.spec.ts` 的做法直接落库：`material` 同时是给上游的参数与标记的载体。
+ */
+async function seedSeamlessTask(material: string): Promise<Seeded> {
+  const taskId = randomUUID();
+  const assetId = randomUUID();
+  const storageKey = `assets/e2e-${assetId}`;
+  const title = "断花四方连续 e2e";
+
+  const target = path.resolve(UPLOAD_DIR, storageKey);
+  await mkdir(path.dirname(target), { recursive: true });
+  const bytes = await sharp({
+    create: { width: 64, height: 64, channels: 3, background: { r: 120, g: 90, b: 60 } },
+  })
+    .png()
+    .toBuffer();
+  await writeFile(target, bytes);
+
+  await withDb(async (client) => {
+    await client.query(
+      `INSERT INTO "task"
+         (id, title, purpose, status, ratio, material, output_size, scene_style, unify_light, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())`,
+      [taskId, title, "seamless", "draft", "1:1", material, "1024x1024", null, true],
+    );
+    await client.query(
+      `INSERT INTO "asset" (id, name, kind, file_name, storage_key, mime_type, size)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [assetId, "断花 e2e 纹样", "motif", "e2e-seam.png", storageKey, "image/png", bytes.byteLength],
+    );
+    await client.query(`INSERT INTO "task_asset" (task_id, role, asset_id) VALUES ($1, $2, $3)`, [
+      taskId,
+      "motif",
+      assetId,
+    ]);
+  });
+
+  return { taskId, assetId, storageKey, title };
+}
+
+/** 清掉夹具：任务走接口删（顺带删成品图文件），素材行与文件自己删。 */
+async function dropSeededTask(request: APIRequestContext, seeded: Seeded): Promise<void> {
+  await request.delete(`/api/tasks/${seeded.taskId}`);
+  await withDb(async (client) => {
+    await client.query(`DELETE FROM "asset" WHERE id = $1`, [seeded.assetId]);
+  });
+  await rm(path.resolve(UPLOAD_DIR, seeded.storageKey), { force: true });
 }
 
 async function dropTask(request: APIRequestContext, created: Created): Promise<void> {
@@ -181,7 +260,7 @@ test.describe("任务详情", () => {
       await expect(page.getByTestId("detail-actions").getByRole("button")).toHaveCount(2);
 
       // 还没执行：没有接缝结论，按「未判定」写，不伪造通过（AC-05-8）。
-      await expect(page.getByTestId("seam-note")).toHaveText("接缝落差未判定");
+      await expect(page.getByTestId("seam-note")).toHaveText("原始输出接缝落差未判定");
       await expect(page.getByTestId("artifact-frame")).toContainText("还没有成品图");
       await page.screenshot({ path: path.join(shots, "task-detail-draft.png"), fullPage: true });
 
@@ -251,6 +330,52 @@ test.describe("任务详情", () => {
       await expect(page.getByTestId("detail-action-delete")).toBeVisible();
     } finally {
       await dropTask(request, created);
+    }
+  });
+
+  test("AC-1089 断花的四方连续：接缝条显示未通过与数值，成品图照样能下载", async ({
+    page,
+    request,
+  }) => {
+    await loginInBrowser(page);
+    // 材质里带 mock 的断花标记：mock 在右缘压一条亮带，首末列色差远大于相邻列。
+    const seeded = await seedSeamlessTask("TPU mock:seam-broken");
+    try {
+      expect(await runUntilSettled(request, seeded.taskId), "执行应跑完").toBe("done");
+
+      const detail = await readTask(request, seeded.taskId);
+      const seam = detail.validation.seam;
+      expect(seam, "四方连续应有接缝结论").not.toBeNull();
+      // 折过的成品图首末列逐像素相同、落差恒为 0；能量到 ≥ 1.3 只可能来自折边前的原始输出。
+      expect(seam!.ratio).toBeGreaterThanOrEqual(1.3);
+      expect(seam!.passed).toBe(false);
+      expect(seam!.display).toBe(
+        `原始输出接缝落差 ${seam!.ratio.toFixed(2)} · 阈值 1.3 · 未通过`,
+      );
+      // 这个库里没有视觉网关：五项自检停在未判定（AC-05-8），但接缝落差照算，
+      // 所以任务停在待校验、不允许「通过并完成」。接缝项跟着未通过由集成用例覆盖。
+      expect(detail.validation.checks.every((check) => check.passed === null)).toBe(true);
+      expect(detail.validation.allPassed).toBe(false);
+      expect(detail.task.status).toBe("review");
+
+      await openDetailFromList(page, seeded.taskId, seeded.title);
+
+      // 详情页把数值与结论都显示出来。
+      await expect(page.getByTestId("seam-note")).toHaveText(seam!.display);
+      await expect(page.getByTestId("seam-note")).toContainText("原始输出接缝落差");
+      await expect(page.getByTestId("seam-note")).toContainText("未通过");
+
+      // 阈值只是质量信号：成品图照样落盘，下载按钮照样可点。
+      await expect(page.getByTestId("artifact-frame").locator("img")).toBeVisible();
+      const download = page.getByTestId("artifact-download");
+      await expect(download).toBeVisible();
+      await expect(download).toHaveAttribute("href", /^\/api\/files\/artifacts\//);
+      await page.screenshot({
+        path: path.join(shots, "task-detail-seam-broken.png"),
+        fullPage: true,
+      });
+    } finally {
+      await dropSeededTask(request, seeded);
     }
   });
 
