@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 
 import { fetchJson } from "@/components/api";
 import { Panel } from "@/components/ui/Panel";
+import { failureMessageOf } from "@/components/ui/failure-message";
 import { buttonClass, chipClass, noticeClass } from "@/components/ui/styles";
 import { aspectRatioOf, seamNoteOf } from "@/components/ui/task-detail-labels";
 import type { RunDetail } from "@/modules/pipeline/service";
@@ -85,7 +86,12 @@ export function TaskDetailArtifact({
   const progress = run?.progress ?? null;
   const seamless = purpose === "seamless";
   const seamNote = seamless ? seamNoteOf(seam) : null;
-
+  const failedStage = run?.stages.find((stage) => stage.status === "failed") ?? null;
+  // 失败原因与向导第 3 步说同一句（MKACG-1086 AC-2）：详情页也要说清为什么没出图。
+  const failureMessage =
+    run?.status === "failed"
+      ? (failureMessageOf(run.error) ?? failureMessageOf(failedStage?.error))
+      : null;
   const actions = (
     <>
       {artifact ? (
@@ -157,6 +163,12 @@ export function TaskDetailArtifact({
           )}
         </div>
       </div>
+
+      {failureMessage ? (
+        <p className={`mt-3 ${noticeClass("danger")}`} data-testid="task-detail-error">
+          {failureMessage}
+        </p>
+      ) : null}
 
       {active && progress ? (
         <div className="mt-3 space-y-1.5">

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { IMAGE_REJECTION_COPY, describeImageRejection } from "./failure";
+import { IMAGE_REJECTION_COPY, describeImageFailure, describeImageRejection } from "./failure";
+import { UPSTREAM_ERROR_CODES } from "./errors";
 
 /**
  * 生图失败摘要的拼装（MKACG-902 MUST 1、MUST 3）。
@@ -47,5 +48,41 @@ describe("上游拒绝出图时的中文说明", () => {
     expect(describeImageRejection('{"message":"magpie serves /v1beta/models/*"}')).toBe(
       IMAGE_REJECTION_COPY.request,
     );
+  });
+});
+
+describe("出图失败摘要（MKACG-1086）", () => {
+  it("402 与带额度标记的 429 都说额度，不说请求参数", () => {
+    const cases: [number, string][] = [
+      [402, '{"error":{"message":"insufficient balance"}}'],
+      [429, '{"error":{"message":"insufficient_quota: usage cap reached"}}'],
+      [429, '{"error":{"message":"usage cap reached"}}'],
+    ];
+    for (const [status, body] of cases) {
+      const failure = describeImageFailure(status, body);
+      expect(failure.code).toBe(UPSTREAM_ERROR_CODES.auth);
+      expect(failure.message).toContain("额度");
+      for (const word of ["提示词", "尺寸", "画质"]) {
+        expect(failure.message).not.toContain(word);
+      }
+      expect(failure.message).not.toContain("insufficient");
+    }
+  });
+
+  it("普通 429 与 5xx 说暂时不可用、请稍后重试", () => {
+    const rateLimited = describeImageFailure(429, '{"error":{"message":"rate limit exceeded"}}');
+    expect(rateLimited.code).toBe(UPSTREAM_ERROR_CODES.timeout);
+    expect(rateLimited.message).toContain("稍后重试");
+
+    const server = describeImageFailure(500, "");
+    expect(server.code).toBe(UPSTREAM_ERROR_CODES.timeout);
+    expect(server.message).toContain("稍后重试");
+  });
+
+  it("400 才落到请求参数说明，且不回显原文", () => {
+    const failure = describeImageFailure(400, '{"error":{"message":"invalid size"}}');
+    expect(failure.code).toBe(UPSTREAM_ERROR_CODES.rejected);
+    expect(failure.message).toBe(`${IMAGE_REJECTION_COPY.request}（HTTP 400）`);
+    expect(failure.message).not.toContain("invalid size");
   });
 });

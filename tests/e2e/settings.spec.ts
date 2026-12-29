@@ -74,7 +74,7 @@ async function uploadMotif(request: APIRequestContext, suffix: string): Promise<
  * 按各通道的连接测试要求应答：REST 列模型、MCP 走 `initialize` + `tools/list`、chat 回一条消息。
  */
 async function startStubGateway(
-  options: { modelMissing?: boolean } = {},
+  options: { modelMissing?: boolean; quotaReply?: boolean } = {},
 ): Promise<{ baseUrl: string; stop: () => Promise<void> }> {
   const server: Server = createServer((request, response) => {
     const chunks: Buffer[] = [];
@@ -86,6 +86,11 @@ async function startStubGateway(
         response.end(JSON.stringify(payload));
       };
 
+      // 额度封顶：任何请求都回 429 + 额度标记（MKACG-1086 AC-3）。
+      if (options.quotaReply) {
+        send(429, { error: { message: "insufficient_quota: usage cap reached" } });
+        return;
+      }
       if (request.method === "GET" && url.startsWith("/models")) {
         // 让上游返回模型类失败：正文里带独立成词的 model，判定为「模型不可用」。
         if (options.modelMissing) {
@@ -449,6 +454,45 @@ test("AC-1078-4 三条网关通道各测一次都能通，状态与耗时留在�
     await page.setViewportSize({ width: 1280, height: 900 });
   } finally {
     if (!stopped) await stub.stop();
+  }
+});
+
+test("MKACG-1086 AC-3 额度封顶的 429：测试连接说额度，不说地址或参数不被接受", async ({
+  page,
+  request,
+}) => {
+  const stub = await startStubGateway({ quotaReply: true });
+  try {
+    await putGateway(request, "image", {
+      name: "e2e 封顶图片网关",
+      baseUrl: stub.baseUrl,
+      modelId: "stub-model",
+    });
+    await putGateway(request, "vision", { name: "e2e 封顶视觉网关", baseUrl: stub.baseUrl });
+    await putGateway(request, "copy", {
+      name: "e2e 封顶文案网关",
+      baseUrl: stub.baseUrl,
+      modelId: "stub-chat",
+    });
+
+    await openSettings(page);
+
+    for (const { role, label } of GATEWAY_ROLES) {
+      const slot = page.getByTestId(`gateway-slot-${role}`);
+      await slot.getByRole("button", { name: "测试连接" }).click();
+      await expect(
+        slot.getByText(/^网络错误 · \d+ms$/),
+        `${label} 通道额度失败也是网络类结论`,
+      ).toBeVisible({ timeout: 20_000 });
+      // 只看「最近一次测试」那一段：卡片里还有名称、地址等其他文字，不能整张卡片搜关键词。
+      const detail = slot.getByText(/^最近一次测试：/);
+      await expect(detail, `${label} 通道文案说明是额度`).toContainText("额度");
+      await expect(detail, `${label} 通道不能把额度说成配置错误`).not.toContainText(
+        "请求地址或参数不被接受",
+      );
+    }
+  } finally {
+    await stub.stop();
   }
 });
 

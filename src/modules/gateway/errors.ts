@@ -24,24 +24,63 @@ export const UPSTREAM_ERROR_CODES = {
 export type UpstreamErrorCode = (typeof UPSTREAM_ERROR_CODES)[keyof typeof UPSTREAM_ERROR_CODES];
 
 /**
- * 账户额度用尽的说明（402）：要改的是上游账户余额或换一个密钥，不是网关地址与密钥本身，
- * 所以不能套用鉴权那句「请检查 API Key」—— 那样把用户指向一个本来就正确的配置项。
- * 连接测试（`adapters/http.ts`）与三条通道的执行客户端共用这一句，同一个状态码说法一致。
+ * 上游失败的类别：出图、视觉理解、文案、连接测试四处都按它分句，不再各自判断状态码。
+ *
+ * - `quota`：上游账户额度用尽或额度封顶（402，或 429 且回包带额度标记）；
+ * - `auth`：401 / 403；
+ * - `timeout`：5xx、普通 429（限流）与网络超时；
+ * - `rejected`：其余 4xx（参数或模型不被接受）。
  */
-export const QUOTA_EXCEEDED_MESSAGE = "上游账户额度不足，请联系网关管理员充值或换一个可用密钥";
+export type UpstreamFailureKind = "quota" | "auth" | "timeout" | "rejected";
 
-/** 402 是额度问题而不是鉴权问题：调用方按它分句，不把它算进 401/403 那一类。 */
-export function isQuotaExceeded(status: number): boolean {
-  return status === 402;
+export interface UpstreamFailure {
+  code: UpstreamErrorCode;
+  kind: UpstreamFailureKind;
 }
 
 /**
- * 按 HTTP 状态码分出失败类别：401/403 是鉴权；402 是额度（回答不出可用密钥，但类别仍记在
- * `auth` 上：都是「密钥这一侧不能用」，码不轻易新增）；5xx 是上游暂时不可用；
- * 其余 4xx 是请求被拒（含模型不存在）。三条通道共用，同一个码在三处意思相同。
+ * 429 回包里出现这些标记（不分大小写）就说明是额度封顶而不是普通限流：
+ * 上游对「用量上限」有的写 `insufficient_quota`，有的写 `usage cap` / `quota`。
  */
-export function errorCodeForStatus(status: number): string {
-  if (status === 401 || status === 403 || status === 402) return UPSTREAM_ERROR_CODES.auth;
-  if (status >= 500) return UPSTREAM_ERROR_CODES.timeout;
-  return UPSTREAM_ERROR_CODES.rejected;
+const QUOTA_BODY_MARKERS = ["insufficient_quota", "usage cap", "quota"] as const;
+
+/** 回包正文是否在说额度封顶。 */
+export function mentionsQuota(bodyText: string): boolean {
+  const lower = bodyText.toLowerCase();
+  return QUOTA_BODY_MARKERS.some((marker) => lower.includes(marker));
 }
+
+/**
+ * 上游失败的唯一分类入口（MKACG-1086）：出图、视觉理解、文案、连接测试四处都调它。
+ *
+ * 402 是额度用尽；429 要再看回包正文 —— 带额度标记（`insufficient_quota` / `usage cap` /
+ * `quota`）是账户额度封顶，记 `UPSTREAM_AUTH`（与 402 同一类「密钥这一侧不能用」，不新增码），
+ * 其余 429 是普通限流，记 `UPSTREAM_TIMEOUT`（「网关暂时不可用，请稍后重试」）。
+ */
+export function classifyUpstreamFailure(status: number, bodyText: string): UpstreamFailure {
+  if (status === 401 || status === 403) {
+    return { code: UPSTREAM_ERROR_CODES.auth, kind: "auth" };
+  }
+  if (status === 402) {
+    return { code: UPSTREAM_ERROR_CODES.auth, kind: "quota" };
+  }
+  if (status === 429) {
+    return mentionsQuota(bodyText)
+      ? { code: UPSTREAM_ERROR_CODES.auth, kind: "quota" }
+      : { code: UPSTREAM_ERROR_CODES.timeout, kind: "timeout" };
+  }
+  if (status >= 500) {
+    return { code: UPSTREAM_ERROR_CODES.timeout, kind: "timeout" };
+  }
+  return { code: UPSTREAM_ERROR_CODES.rejected, kind: "rejected" };
+}
+
+/**
+ * 账户额度用尽的说明（402 与带额度标记的 429 共用）：要改的是上游账户的额度或等额度窗口重置，
+ * 不是网关地址与密钥，也不是这次请求的参数，所以不能套用鉴权那句「请检查 API Key」。
+ * 连接测试（`adapters/http.ts`）与三条通道的执行客户端共用这一句，同一种情况说法一致。
+ *
+ * 界面文案里不出现「提示词 / 尺寸 / 画质」：那三个词会让人误以为是这次请求的参数写错了。
+ */
+export const QUOTA_EXCEEDED_MESSAGE =
+  "上游账户额度已用尽，请提升额度或等额度窗口重置；与请求参数无关";

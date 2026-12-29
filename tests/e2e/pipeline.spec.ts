@@ -4,8 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import pg from "pg";
 import sharp from "sharp";
-import { ensureAccount } from "./support/auth";
-
+import { ensureAccount, loginInBrowser } from "./support/auth";
 /**
  * 执行步端到端验收（PRD AC-04-1 / AC-04-2 / AC-04-4 / AC-04-5 / AC-04-7）。
  *
@@ -279,4 +278,60 @@ test("AC-04-7 未登录读不到成品图", async ({ request }) => {
   } finally {
     await anonymous.dispose();
   }
+});
+
+test("MKACG-1086 AC-2 额度封顶的 429：向导与任务详情都显示额度文案，不指向请求参数", async ({
+  page,
+  request,
+}) => {
+  await loginInBrowser(page);
+  const taskId = await seedComposeTask("mock:fail-image-quota");
+
+  expect((await request.post(`/api/tasks/${taskId}/runs`)).status()).toBe(202);
+  const { run } = await watchRun(request, taskId);
+  expect(run.status).toBe("failed");
+
+  const message = (run.stages[1]?.error as { message?: string } | null)?.message ?? "";
+  expect(message).toContain("额度");
+  for (const word of ["提示词", "尺寸", "画质"]) {
+    expect(message).not.toContain(word);
+  }
+
+  // 向导第 3 步的失败态
+  await page.goto(`/tasks/new?task=${taskId}`);
+  const wizard = page.getByTestId("task-created");
+  await expect(wizard).toBeVisible();
+  // 失败原因单独断言：面板里另有「比例 / 尺寸」这类任务摘要，不能整块搜关键词。
+  const wizardFailure = page.getByTestId("run-failure");
+  await expect(wizardFailure).toContainText("额度");
+  for (const word of ["提示词", "尺寸", "画质"]) {
+    await expect(wizardFailure).not.toContainText(word);
+  }
+
+  // 任务详情的错误文案
+  await page.goto(`/tasks/${taskId}`);
+  const detailError = page.getByTestId("task-detail-error");
+  await expect(detailError).toBeVisible();
+  await expect(detailError).toContainText("额度");
+  for (const word of ["提示词", "尺寸", "画质"]) {
+    await expect(detailError).not.toContainText(word);
+  }
+});
+
+test("MKACG-1086 AC-2 普通 429（限流）：向导与任务详情都说稍后重试", async ({ page, request }) => {
+  await loginInBrowser(page);
+  const taskId = await seedComposeTask("mock:fail-image-rate-limit");
+
+  expect((await request.post(`/api/tasks/${taskId}/runs`)).status()).toBe(202);
+  const { run } = await watchRun(request, taskId);
+  expect(run.status).toBe("failed");
+
+  const message = (run.stages[1]?.error as { message?: string } | null)?.message ?? "";
+  expect(message).toContain("稍后重试");
+
+  await page.goto(`/tasks/new?task=${taskId}`);
+  await expect(page.getByTestId("task-created")).toContainText("稍后重试");
+
+  await page.goto(`/tasks/${taskId}`);
+  await expect(page.getByTestId("task-detail-error")).toContainText("稍后重试");
 });

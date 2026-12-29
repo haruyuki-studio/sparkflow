@@ -12,8 +12,15 @@
 import sharp from "sharp";
 import { StageError } from "@/lib/job-failure";
 import { UPSTREAM_ERROR_CODES } from "./errors";
+import { describeImageFailure } from "./failure";
 import type { GenerateImageInput, GeneratedImage, ImageGenerator } from "./image-types";
 import { MOCK_SCRIPT_HINTS, hasMockHint, mockDelayMs } from "./mock-script";
+
+/** 上游额度封顶的 429 回包（与 magpie 真实回包同形，带额度标记）。 */
+const MOCK_QUOTA_BODY = '{"error":{"message":"insufficient_quota: usage cap reached"}}';
+
+/** 上游普通限流的 429 回包（不含额度标记）。 */
+const MOCK_RATE_LIMIT_BODY = '{"error":{"message":"rate limit exceeded, retry later"}}';
 
 /** 尺寸解析不出来时用的边长：正方形，够下游缩略图与落盘用。 */
 const FALLBACK_EDGE = 1024;
@@ -59,6 +66,16 @@ export class MockImageGenerator implements ImageGenerator {
   async generate(input: GenerateImageInput): Promise<GeneratedImage[]> {
     if (hasMockHint(input.prompt, MOCK_SCRIPT_HINTS.failImage)) {
       throw new StageError(UPSTREAM_ERROR_CODES.rejected, "上游拒绝了这次生成（mock 脚本触发）");
+    }
+
+    // 额度封顶与普通限流都走真实出图客户端的同一套分类与文案，mock 不另写说法。
+    if (hasMockHint(input.prompt, MOCK_SCRIPT_HINTS.failImageQuota)) {
+      const failure = describeImageFailure(429, MOCK_QUOTA_BODY);
+      throw new StageError(failure.code, failure.message);
+    }
+    if (hasMockHint(input.prompt, MOCK_SCRIPT_HINTS.failImageRateLimit)) {
+      const failure = describeImageFailure(429, MOCK_RATE_LIMIT_BODY);
+      throw new StageError(failure.code, failure.message);
     }
 
     const delay = mockDelayMs(input.prompt);

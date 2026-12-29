@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchJson } from "@/components/api";
 import { noticeClass, buttonClass } from "@/components/ui/styles";
 import { ErrorState } from "@/components/ui/ErrorState";
+import { failureMessageOf } from "@/components/ui/failure-message";
 import {
   PURPOSE_STAGE_KEYS,
   PURPOSE_STAGE_LOGS,
@@ -35,13 +36,6 @@ export interface RunStepProps {
   hint?: string;
   /** 执行结束（成功或失败）时通知向导壳。 */
   onSettled?: (run: RunDetail) => void;
-}
-
-
-function failureMessageOf(error: unknown): string | null {
-  if (!error || typeof error !== "object") return null;
-  const message = (error as { message?: unknown }).message;
-  return typeof message === "string" && message ? message : null;
 }
 
 function isActive(status: string): boolean {
@@ -303,7 +297,10 @@ export function RunStep({ taskId, purpose, hint, onSettled }: RunStepProps) {
           ))}
         </ol>
 
-        <p className="min-h-11 rounded-md bg-soft px-3 py-2 text-footnote text-ink-secondary">
+        <p
+          className="min-h-11 rounded-md bg-soft px-3 py-2 text-footnote text-ink-secondary"
+          data-testid="run-failure"
+        >
           {logLine}
         </p>
 

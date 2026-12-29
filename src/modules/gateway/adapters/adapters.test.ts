@@ -86,6 +86,17 @@ describe("状态码与响应体的失败分类（MUST 6、AC-903-3）", () => {
     expect(classifyResponse(401, '{"error":"model not found"}')).toBe("auth");
     expect(classifyResponse(403, '{"error":"model access denied"}')).toBe("auth");
   });
+
+  it("MKACG-1086 429 按回包文本分：额度封顶与普通限流都归网络类（不是地址或参数类）", () => {
+    expect(
+      classifyResponse(429, '{"error":{"message":"insufficient_quota: usage cap reached"}}'),
+    ).toBe("network");
+    expect(classifyResponse(429, '{"error":{"message":"rate limit exceeded"}}')).toBe("network");
+  });
+
+  it("MKACG-1086 402 归网络类，不是配置错误", () => {
+    expect(classifyResponse(402, '{"error":{"message":"insufficient balance"}}')).toBe("network");
+  });
 });
 
 describe("OpenAI Chat 请求拼装", () => {
@@ -224,6 +235,38 @@ describe("magpie 图片 REST 探测（docs/prd/02 magpie-rest）", () => {
     expect(error?.message).toContain("402");
     expect(error?.message).toContain("额度");
     expect(error?.message).not.toContain("siliconflow");
+  });
+
+  it("MKACG-1086 429 + insufficient_quota 时测试连接报额度，不是地址或参数不被接受", async () => {
+    const { fetchImpl } = fakeFetch([
+      {
+        status: 429,
+        body: JSON.stringify({ error: { message: "insufficient_quota: usage cap reached" } }),
+      },
+    ]);
+
+    const error = (await magpieRestAdapter.probe(TARGET, { fetchImpl }).catch((cause) => cause)) as
+      | ConnectionTestError
+      | undefined;
+
+    expect(error?.kind).toBe("network");
+    expect(error?.message).toContain("额度");
+    expect(error?.message).not.toContain("请求地址或参数");
+    expect(error?.message).not.toContain("insufficient_quota");
+  });
+
+  it("MKACG-1086 普通 429 时测试连接报「网关暂时不可用，请稍后重试」", async () => {
+    const { fetchImpl } = fakeFetch([
+      { status: 429, body: JSON.stringify({ error: { message: "rate limit exceeded" } }) },
+    ]);
+
+    const error = (await magpieRestAdapter.probe(TARGET, { fetchImpl }).catch((cause) => cause)) as
+      | ConnectionTestError
+      | undefined;
+
+    expect(error?.kind).toBe("network");
+    expect(error?.message).toContain("稍后重试");
+    expect(error?.message).not.toContain("请求地址或参数");
   });
 
   it("回包不是 OpenAI 兼容的模型清单时判为配置错误", async () => {
