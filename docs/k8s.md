@@ -11,7 +11,7 @@
 | 节点标签 | 工作负载带 `topology.kubernetes.io/zone=home` 亲和，只在 `home` 区的节点上跑 |
 | 数据卷 | storageClass `appdata`（`kubernetes.io/no-provisioner`，Retain）：PV 是静态的 hostPath `/mnt/nvme/appdata/sparkflow`，**目录要先在节点上建好**，否则 PVC 绑不上 |
 | 入口 | traefik ingress + `cert-manager.io/cluster-issuer: letsencrypt-prod`，主机名 `sparkflow.mkacg.com`，证书密钥 `sparkflow-tls`；另有一条可选的 `cloudflare-tunnel` ingress |
-| 镜像 | `ghcr.io/justforlxz/sparkflow`，由 `.github/workflows/image.yml` 构建（见第 4 节） |
+| 镜像 | `ghcr.io/haruyuki-studio/sparkflow`，由 `.github/workflows/image.yml` 构建（见第 4 节） |
 
 数据目录一次建好（库、图、备份都在同一个卷里）：
 
@@ -69,7 +69,7 @@ semver 标签，PR 上只构建不推送。平台固定 `linux/amd64`（集群�
 
 **GHCR 包默认是 private**，集群拉不到镜像。两条路，选一条：
 
-**A. 把包设成 public（推荐）**：GitHub → 个人 Packages → `sparkflow` → Package settings →
+**A. 把包设成 public（推荐）**：GitHub → 组织 `haruyuki-studio` 的 Packages → `sparkflow` → Package settings →
 Change visibility → Public。清单不用改，`kubectl apply -k` 直接能拉。
 
 **B. 建 imagePullSecret**（包必须保持私有时）：
