@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { GatewayLastTestView, GatewayView } from "@/modules/gateway/view";
 
-import { lastTestDetail, lastTestText } from "./GatewaySection";
+import { lastTestDetail, lastTestText, modelRowText } from "./GatewaySection";
 
 /**
  * 网关卡片的最近测试结论（docs/prd/07-settings.md MUST 4、AC-07-4）。
@@ -99,5 +99,21 @@ describe("lastTestDetail", () => {
 
   it("类别后面没有详情时只留下类别", () => {
     expect(lastTestDetail(gateway(lastTest({ ok: false, reason: "鉴权失败：" })))).toBeNull();
+  });
+});
+
+/** 卡片上的模型行（MKACG-1082）：必填角色留空时要说「未填」，不能说成「用网关默认」。 */
+describe("modelRowText", () => {
+  it("填了模型就显示模型名", () => {
+    expect(modelRowText(true, "seedream-4")).toBe("seedream-4");
+    expect(modelRowText(false, "任意模型")).toBe("任意模型");
+  });
+
+  it("必填角色留空时说未填，不说用了默认", () => {
+    expect(modelRowText(true, null)).toBe("未填（必填）");
+  });
+
+  it("不需要模型的角色留空时直说不需要", () => {
+    expect(modelRowText(false, null)).toBe("不需要");
   });
 });
