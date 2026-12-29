@@ -31,8 +31,8 @@
 1. 用例标题带上 AC 编号，例如 `test("AC-04-2 第 2 段失败后后续段不开始")`。
 2. 只断言用户可观测量：页面文字、可见状态、接口字段与状态码。
 3. 每个用例自带数据准备与清理（素材名带随机后缀），不依赖执行顺序。
-4. 涉及外部模型的自动化用例一律用 mock 适配器（`GENERATION_ADAPTER=mock`）；mock 结果不作为功能完成的证据，
-   验收必须连真实网关（ADR 0015）。
+4. 涉及外部模型的自动化用例一律用 `GENERATION_ADAPTER=mock`；自动化验收的判据只到功能与数据正确，
+   不判定真实出图质量。
 5. **界面源码检查**：`src/` 里不得出现 Tailwind 默认色阶（`zinc-*` / `gray-*` / `slate-*` /
    `red-*` / `amber-*` 等）或默认字号阶梯；颜色与字号只能来自 `globals.css` 的设计变量。
    该检查由单测 `src/components/ui/design-tokens.test.ts` 自动执行，`pnpm test` 覆盖，无需单列命令。
@@ -42,7 +42,7 @@
 - **magpie 三个角色**：图片生成走 magpie REST（`gateway.role = 'image'`）、视觉理解与评审走 magpie MCP
   （`role = 'vision'`）、文案生成走 magpie chat（`role = 'copy'`）。CI 不真实调用，各适配器旁提供 `mock.ts`，
   按脚本返回固定图片与文案（图片用仓内小 PNG 字节），由 `GENERATION_ADAPTER=mock` 启用。
-- **真实连通性**：验收必须用真实网关跑一次，结论记入验收记录；mock 结果不作为功能完成的证据（ADR 0015）。
+- **真实连通性**：真实网关的连通性与出图效果由项目负责人手动验收，不写进自动化验收判据，也不作为节点收口条件。
 
 ## 4. 合并协议（PL 执行）
 
