@@ -27,6 +27,24 @@ jobs:
       # 构建不依赖数据库：所有页面与接口都是动态渲染。
       - run: pnpm build
 
+      # 镜像地址必须从仓库派生。写死 owner 后，仓库换组织会让 main 上的推送失败，
+      # 而 PR 只构建不推送，CI 全绿也发现不了（2026-12-29 连续 5 次失败即此因）。
+      # 注意：run 脚本里的表达式标记会先被 Actions 替换，所以下面用字符类 [$][{][{]
+      # 把表达式原文拼出来；直接写美元符号加大括号会被替换成已展开的地址，守卫永远匹配不上。
+      - name: 断言镜像地址跟随仓库
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -rnE 'ghcr\.io/[a-z0-9_.-]+/' .github/workflows/; then
+            echo "::error::镜像地址写死了 owner，应写成 ghcr.io 加 github.repository 表达式"
+            exit 1
+          fi
+          grep -qE 'ghcr\.io/[$][{][{][[:space:]]*github\.repository[[:space:]]*[}][}]' \
+            .github/workflows/image.yml || {
+            echo "::error::image.yml 的镜像地址没有写成 ghcr.io 加 github.repository 表达式"
+            exit 1
+          }
+
   e2e:
     name: 集成测试 / 端到端验收
     runs-on: ubuntu-latest
