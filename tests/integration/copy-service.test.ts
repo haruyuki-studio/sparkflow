@@ -174,6 +174,32 @@ describe("配套文案（集成）", () => {
     expect(await getDb().copyJob.count({ where: { taskId } })).toBe(1);
   });
 
+  test("上一次失败后再点一次会重置回 pending，不新建第二条（MUST 5）", async () => {
+    const taskId = await makeTask("enqueue-after-failure");
+    await enqueueCopyDoc(taskId);
+    // 先让它真的失败一次：记录停在 failed，界面上看得到原因。
+    await runQueueOnce(fakeClient(BAD_DRAFT));
+    expect((await findCopyJobRecord(taskId))?.status).toBe("failed");
+
+    const job = await enqueueCopyDoc(taskId);
+
+    expect(job).toEqual({ status: "pending", message: null });
+    expect(await getDb().copyJob.count({ where: { taskId } })).toBe(1);
+    // 重置的那一条不该留着上一次的失败原因。
+    const reset = await findCopyJobRecord(taskId);
+    expect(reset?.status).toBe("pending");
+    expect(reset?.error).toBeNull();
+  });
+
+  test("并发连点两次也只排一条，不会撞主键报错（MUST 5）", async () => {
+    const taskId = await makeTask("enqueue-concurrent");
+
+    const jobs = await Promise.all([enqueueCopyDoc(taskId), enqueueCopyDoc(taskId)]);
+
+    expect(jobs.map((job) => job.status)).toEqual(["pending", "pending"]);
+    expect(await getDb().copyJob.count({ where: { taskId } })).toBe(1);
+  });
+
   test("生成成功时四块入库，返回的四段原文段间一个空行（MUST 1、MUST 3）", async () => {
     const taskId = await makeTask("generate-ok");
     const client = fakeClient(GOOD_DRAFT);
@@ -206,7 +232,7 @@ describe("配套文案（集成）", () => {
     await enqueueCopyDoc(taskId);
     const entry = await generateCopyDoc(taskId, { client: fakeClient(GOOD_DRAFT) });
 
-    expect(entry.doc?.materialName).toBe("仿棉麻");
+    expect(entry.doc.materialName).toBe("仿棉麻");
     expect(await getDb().copyDoc.count({ where: { taskId } })).toBe(1);
   });
 
@@ -289,6 +315,6 @@ describe("配套文案（集成）", () => {
     // 关掉开关只是不自动跑，手动生成照常。
     await enqueueCopyDoc(taskId);
     const manual = await generateCopyDoc(taskId, { client });
-    expect(manual.doc?.materialName).toBe("仿棉麻");
+    expect(manual.doc.materialName).toBe("仿棉麻");
   });
 });
