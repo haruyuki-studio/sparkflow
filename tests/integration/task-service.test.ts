@@ -65,6 +65,7 @@ describe("任务创建（集成）", () => {
       ratio: "4:3",
       material: "TPU",
       outputSize: "8K",
+      category: "桌布",
       unifyLight: true,
     }).catch((error: unknown) => error);
 
@@ -92,6 +93,7 @@ describe("任务创建（集成）", () => {
       ratio: "4:3",
       material: "TPU",
       outputSize: "8K",
+      category: "桌布",
       unifyLight: true,
     });
 

@@ -13,6 +13,9 @@ import { loginInBrowser } from "./support/auth";
  * 2. 素材组合按用途判定：贴图合成要图案源图 + 场景底图，白底处理要白底底图，
  *    四方连续与生成场景要图案源图；配不齐时「下一步」禁用并写明缺哪一格。
  *
+ * 3. 品类与承载物（MKACG-1096 AC-F06-4、AC-F06-5）：向导第 2 步能选「餐桌垫」「书桌」，
+ *    建出来的任务在详情页参数面板上读回同样的值；白底处理没有承载物这一行。
+ *
  * 素材用真实字节走上传接口（`POST /api/assets`，素材库节点提供）：任务卡的缩略图要真的
  * 能取到图，往库里插一行没有文件的行会让这条链路看起来通、实际全是空框。
  * 截图落在 `test-results/shots/` 作为验收证据（任务列表、向导第 1 步、第 2 步、第 3 步）。
@@ -295,6 +298,105 @@ test("AC-2 素材槽位按用途判定，配不齐时下一步禁用并写明缺
     await pickAsset(page, white.name);
     await page.getByTestId("wizard-next").click();
     await expect(page.getByRole("button", { name: "奶油原木" })).toHaveCount(0);
+  } finally {
+    await dropData(page.request, suffix, uploaded);
+  }
+});
+
+test("AC-F06-4 向导能选品类与承载物，详情页参数面板读回同样的值", async ({ page }) => {
+  const suffix = `F06-${Date.now()}`;
+  const uploaded: UploadedAsset[] = [];
+
+  try {
+    const motif = await uploadAsset(page.request, suffix, "motif");
+    const scene = await uploadAsset(page.request, suffix, "scene");
+    uploaded.push(motif, scene);
+
+    await page.goto("/tasks/new");
+    await choosePurpose(page, "贴图合成");
+    await pickAsset(page, motif.name);
+    await pickAsset(page, scene.name);
+    await page.getByTestId("wizard-next").click();
+
+    // 品类对四条用途都有，默认「桌布」；承载物只在贴图合成与生成场景出现，默认「餐桌」。
+    // 品类与承载物有同字开头的选项（餐桌垫 / 餐桌），按无障碍名精确匹配，别让「餐桌」也命中「餐桌垫」。
+    const categoryChip = page.getByRole("button", { name: "餐桌垫", exact: true });
+    const surfaceChip = page.getByRole("button", { name: "书桌", exact: true });
+    await expect(page.getByRole("button", { name: "桌布", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page.getByRole("button", { name: "餐桌", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await categoryChip.click();
+    await surfaceChip.click();
+    await expect(categoryChip).toHaveAttribute("aria-pressed", "true");
+    await expect(surfaceChip).toHaveAttribute("aria-pressed", "true");
+    await page.screenshot({ path: path.join(shots, "tasks-wizard-step-2-category.png"), fullPage: true });
+
+    await page.getByTestId("wizard-submit").click();
+    await expect(page).toHaveURL(/\/tasks\/new\?task=/);
+    const taskId = new URL(page.url()).searchParams.get("task");
+    expect(taskId, "保存成功后地址里应带上任务 id").toBeTruthy();
+
+    // 详情页参数面板与向导里选的是同一份值：品类两处一致，承载物两处一致。
+    await page.goto(`/tasks/${taskId}`);
+    const panel = page.getByTestId("param-panel");
+    await expect(panel).toContainText("品类");
+    await expect(panel).toContainText("餐桌垫");
+    await expect(panel).toContainText("承载物");
+    await expect(panel).toContainText("书桌");
+    await page.screenshot({ path: path.join(shots, "tasks-detail-category.png"), fullPage: true });
+  } finally {
+    await dropData(page.request, suffix, uploaded);
+  }
+});
+
+test("AC-F06-5 白底任务的详情页没有承载物行，品类照常显示", async ({ page }) => {
+  const suffix = `F06W-${Date.now()}`;
+  const uploaded: UploadedAsset[] = [];
+
+  try {
+    const white = await uploadAsset(page.request, suffix, "white");
+    uploaded.push(white);
+
+    const created = await page.request.post("/api/tasks", {
+      data: {
+        purpose: "white",
+        assetIds: [{ role: "white", assetId: white.id }],
+        ratio: "1:1",
+        material: "棉麻",
+        outputSize: "4K",
+        category: "洗衣机垫",
+        unifyLight: true,
+      },
+    });
+    expect(created.status(), "白底任务应当建得出来").toBe(201);
+    const body = (await created.json()) as { data: { task: { id: string } } };
+    const taskId = body.data.task.id;
+
+    // 承载物只对贴图合成与生成场景有意义：白底处理带上它会被接口挡住。
+    const rejected = await page.request.post("/api/tasks", {
+      data: {
+        purpose: "white",
+        assetIds: [{ role: "white", assetId: white.id }],
+        ratio: "1:1",
+        material: "棉麻",
+        outputSize: "4K",
+        surface: "书桌",
+      },
+    });
+    expect(rejected.status(), "白底处理不该收承载物").toBe(400);
+
+    await page.goto(`/tasks/${taskId}`);
+    const panel = page.getByTestId("param-panel");
+    await expect(panel).toContainText("品类");
+    await expect(panel).toContainText("洗衣机垫");
+    await expect(panel).not.toContainText("承载物");
+    await page.screenshot({ path: path.join(shots, "tasks-detail-white.png"), fullPage: true });
   } finally {
     await dropData(page.request, suffix, uploaded);
   }

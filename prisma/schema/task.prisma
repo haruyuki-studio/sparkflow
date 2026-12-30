@@ -15,6 +15,10 @@ model Task {
   material   String?
   outputSize String?     @map("output_size")
   sceneStyle String?     @map("scene_style")
+  // 品类（桌布 / 餐桌垫 / 电视柜垫 / 洗衣机垫 / 地垫）与承载物（餐桌 / 餐边柜 / 书桌）。
+  // 取值登记在 `src/modules/task/schema.ts`；承载物只对贴图合成与生成场景有意义，其余用途为 NULL。
+  category   String?
+  surface    String?
   unifyLight Boolean?    @map("unify_light")
   createdAt  DateTime    @default(now()) @map("created_at")
   updatedAt  DateTime    @updatedAt @map("updated_at")

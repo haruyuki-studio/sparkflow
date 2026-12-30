@@ -13,6 +13,8 @@ export interface TaskRecord {
   material: string | null;
   outputSize: string | null;
   sceneStyle: string | null;
+  category: string | null;
+  surface: string | null;
   unifyLight: boolean | null;
   createdAt: Date;
   updatedAt: Date;
@@ -27,6 +29,8 @@ const TASK_SELECT = {
   material: true,
   outputSize: true,
   sceneStyle: true,
+  category: true,
+  surface: true,
   unifyLight: true,
   createdAt: true,
   updatedAt: true,

@@ -5,17 +5,21 @@ import { Switch } from "@/components/ui/Switch";
 import { HINT_CLASS, LABEL_CLASS, chipClass } from "@/components/ui/styles";
 import { outputEdgeOf, UPSTREAM_MAX_EDGE } from "@/modules/pipeline/paths";
 import {
+  TASK_CATEGORIES,
   TASK_MATERIALS,
   TASK_OUTPUT_SIZES,
   TASK_RATIOS,
   TASK_SCENE_STYLES,
   TASK_SCENE_STYLE_PURPOSES,
+  TASK_SURFACES,
   type TaskAssetRole,
+  type TaskCategory,
   type TaskMaterial,
   type TaskOutputSize,
   type TaskPurpose,
   type TaskRatio,
   type TaskSceneStyle,
+  type TaskSurface,
 } from "@/modules/task/schema";
 import { requiredSlots, slotLabel } from "@/modules/task/slots";
 import { buildTaskSummaryRows } from "@/modules/task/summary";
@@ -34,8 +38,9 @@ const OUTPUT_SIZE_HINT = `${TASK_OUTPUT_SIZES.map(
 /**
  * 向导第二步：确认参数（`docs/design/workbench.md` §7.5）。
  *
- * 参数一律是可点的 chip，选中的用 `aria-pressed` 标出；场景风格只对贴图合成与生成场景出现，
- * 其余用途传 null（`docs/prd/03-tasks.md` MUST 4）。右栏摘要与左栏同一份状态，
+ * 参数一律是可点的 chip，选中的用 `aria-pressed` 标出；品类对四条用途都出现，
+ * 承载物与场景风格只对贴图合成与生成场景出现，其余用途传 null（`docs/prd/03-tasks.md` MUST 4）。
+ * 右栏摘要与左栏同一份状态，
  * 改哪一项都能立刻在摘要里看到，避免「下一步才发现参数不对」。
  */
 export interface WizardParamsStepProps {
@@ -45,11 +50,15 @@ export interface WizardParamsStepProps {
   ratio: TaskRatio;
   material: TaskMaterial;
   outputSize: TaskOutputSize;
+  category: TaskCategory;
+  surface: TaskSurface;
   sceneStyle: TaskSceneStyle;
   unifyLight: boolean;
   onRatio: (value: TaskRatio) => void;
   onMaterial: (value: TaskMaterial) => void;
   onOutputSize: (value: TaskOutputSize) => void;
+  onCategory: (value: TaskCategory) => void;
+  onSurface: (value: TaskSurface) => void;
   onSceneStyle: (value: TaskSceneStyle) => void;
   onUnifyLight: (value: boolean) => void;
 }
@@ -96,15 +105,19 @@ export function WizardParamsStep({
   ratio,
   material,
   outputSize,
+  category,
+  surface,
   sceneStyle,
   unifyLight,
   onRatio,
   onMaterial,
   onOutputSize,
+  onCategory,
+  onSurface,
   onSceneStyle,
   onUnifyLight,
 }: WizardParamsStepProps) {
-  const hasSceneStyle = TASK_SCENE_STYLE_PURPOSES.includes(purpose);
+  const hasSceneParams = TASK_SCENE_STYLE_PURPOSES.includes(purpose);
   const picked = requiredSlots(purpose).flatMap((role) => {
     const asset = assets.find((item) => item.id === slots[role]);
     return asset ? [{ role, asset }] : [];
@@ -115,7 +128,9 @@ export function WizardParamsStep({
     ratio,
     outputSize,
     material,
-    sceneStyle: hasSceneStyle ? sceneStyle : null,
+    category,
+    surface: hasSceneParams ? surface : null,
+    sceneStyle: hasSceneParams ? sceneStyle : null,
     assets: picked.map(({ role, asset }) => ({ role, name: asset.name })),
   });
 
@@ -132,8 +147,12 @@ export function WizardParamsStep({
             onChange={onOutputSize}
             hint={OUTPUT_SIZE_HINT}
           />
-          {hasSceneStyle ? (
-            <ParamChips label="场景风格" options={TASK_SCENE_STYLES} value={sceneStyle} onChange={onSceneStyle} />
+          <ParamChips label="品类" options={TASK_CATEGORIES} value={category} onChange={onCategory} />
+          {hasSceneParams ? (
+            <>
+              <ParamChips label="承载物" options={TASK_SURFACES} value={surface} onChange={onSurface} />
+              <ParamChips label="场景风格" options={TASK_SCENE_STYLES} value={sceneStyle} onChange={onSceneStyle} />
+            </>
           ) : null}
 
           <div className="flex items-start justify-between gap-4 border-t border-line pt-4">

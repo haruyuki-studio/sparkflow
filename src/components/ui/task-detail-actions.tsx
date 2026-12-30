@@ -28,11 +28,13 @@ import {
   type DetailAction,
 } from "@/components/ui/task-detail-labels";
 import {
+  TASK_CATEGORIES,
   TASK_MATERIALS,
   TASK_OUTPUT_SIZES,
   TASK_RATIOS,
   TASK_SCENE_STYLES,
   TASK_SCENE_STYLE_PURPOSES,
+  TASK_SURFACES,
 } from "@/modules/task/schema";
 import type { TaskView } from "@/modules/task/service";
 import { REVIEW_DIRECTIONS } from "@/modules/validation/constants";
@@ -269,7 +271,7 @@ function ReworkDialog({ task, onClose }: { task: TaskView; onClose: () => void }
   );
 }
 
-/** 「继续配置」：草稿任务的五项参数重填一遍，走 PATCH 落库。 */
+/** 「继续配置」：草稿任务的参数重填一遍，走 PATCH 落库。 */
 function ParamsDialog({ task, onClose }: { task: TaskView; onClose: () => void }) {
   const router = useRouter();
   const toast = useToast();
@@ -278,10 +280,12 @@ function ParamsDialog({ task, onClose }: { task: TaskView; onClose: () => void }
   const [material, setMaterial] = useState(task.material ?? TASK_MATERIALS[0]);
   const [outputSize, setOutputSize] = useState(task.outputSize ?? TASK_OUTPUT_SIZES[0]);
   const [sceneStyle, setSceneStyle] = useState(task.sceneStyle ?? "");
+  const [category, setCategory] = useState(task.category ?? TASK_CATEGORIES[0]);
+  const [surface, setSurface] = useState(task.surface ?? TASK_SURFACES[0]);
   const [unifyLight, setUnifyLight] = useState(task.unifyLight ?? true);
 
-  // 场景风格只在贴图合成与生成场景里存在，与建任务时的槽位口径同一个常量。
-  const hasSceneStyle = (TASK_SCENE_STYLE_PURPOSES as readonly string[]).includes(task.purpose);
+  // 承载物与场景风格只在贴图合成与生成场景里存在，与建任务时的口径同一个常量。
+  const hasSceneParams = (TASK_SCENE_STYLE_PURPOSES as readonly string[]).includes(task.purpose);
 
   async function submit(): Promise<void> {
     setBusy(true);
@@ -292,8 +296,10 @@ function ParamsDialog({ task, onClose }: { task: TaskView; onClose: () => void }
           ratio,
           material,
           outputSize,
+          category,
           unifyLight,
-          ...(hasSceneStyle && sceneStyle ? { sceneStyle } : {}),
+          ...(hasSceneParams && sceneStyle ? { sceneStyle } : {}),
+          ...(hasSceneParams ? { surface } : {}),
         }),
       });
       toast.show("参数已更新", { tone: "success" });
@@ -346,7 +352,39 @@ function ParamsDialog({ task, onClose }: { task: TaskView; onClose: () => void }
         </select>
       </label>
 
-      {hasSceneStyle ? (
+      <label className={FIELD_CLASS}>
+        <span className={LABEL_CLASS}>品类</span>
+        <select
+          className={SELECT_CLASS}
+          value={category}
+          onChange={(event) => setCategory(event.target.value)}
+        >
+          {TASK_CATEGORIES.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {hasSceneParams ? (
+        <label className={FIELD_CLASS}>
+          <span className={LABEL_CLASS}>承载物</span>
+          <select
+            className={SELECT_CLASS}
+            value={surface}
+            onChange={(event) => setSurface(event.target.value)}
+          >
+            {TASK_SURFACES.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+
+      {hasSceneParams ? (
         <label className={FIELD_CLASS}>
           <span className={LABEL_CLASS}>场景风格</span>
           <select
