@@ -16,6 +16,7 @@ import { formatDateTime } from "@/lib/format";
 import { logger } from "@/lib/logger";
 import { copyAllText, copyBlocks } from "@/modules/copy/text";
 import { getCopyDoc } from "@/modules/copy/service";
+import { taskStatusWithRun } from "@/modules/pipeline/progress";
 import { getTaskPrompts, listRuns } from "@/modules/pipeline/service";
 import { readSettingValues } from "@/modules/setting/service";
 import { TASK_STATUS_LABELS } from "@/modules/task/schema";
@@ -56,6 +57,8 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
 
   const blocks = copyDoc ? copyBlocks(copyDoc) : [];
   const latestRun = runs[0] ?? null;
+  /** 草稿刚入队、worker 还没认领时，显示状态已由最新执行派生为进行中（MKACG-1104）。 */
+  const shownStatus = taskStatusWithRun(task.status, latestRun?.status ?? null);
   /** 商品长图要几张成品图才成立，所以总数在服务端算好传下去。 */
   const artifactCount = runs.filter((run) => run.artifact !== null).length;
   /** 设置里「完成后自动生成文案」关掉时，右栏要有手动生成入口（PRD AC-06-6）。 */
@@ -76,8 +79,9 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
           {task.title}
         </h1>
         <p className="flex flex-wrap items-center gap-2">
-          <Pill tone={statusPillTone(task.status)}>
-            {TASK_STATUS_LABELS[task.status as keyof typeof TASK_STATUS_LABELS] ?? task.statusLabel}
+          <Pill tone={statusPillTone(shownStatus)} data-testid="task-status">
+            {TASK_STATUS_LABELS[shownStatus as keyof typeof TASK_STATUS_LABELS] ??
+              task.statusLabel}
           </Pill>
           <span className={KIND_TAG_CLASS}>
             {TASK_PURPOSE_LABELS[task.purpose as keyof typeof TASK_PURPOSE_LABELS] ?? task.purposeLabel}
@@ -122,7 +126,11 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
         </div>
       </div>
 
-      <TaskDetailActions task={task} allPassed={validation.allPassed} />
+      <TaskDetailActions
+        task={task}
+        status={shownStatus}
+        allPassed={validation.allPassed}
+      />
     </div>
   );
 }
