@@ -22,6 +22,7 @@ import {
   type RunStatus,
 } from "./constants";
 import { createStageHandlers, type PipelineState, type StageHandlers, type StageImage } from "./handlers";
+import { outputPixelsOf } from "./paths";
 import { stagePlanOf } from "./plan";
 import { taskStatusForRun, truncateStageLog } from "./progress";
 import { pipelineStore, type ClaimedRun, type PipelineStore } from "./store";
@@ -89,7 +90,14 @@ export function createPipelineWorker(options: PipelineWorkerOptions): PipelineWo
     if (!image) {
       throw new Error("输出成品这一段没有拿到成品图");
     }
-    const file = await writeArtifact({ runId: claimed.runId, attempt: claimed.attempt, image });
+    // 成品目标像素按任务上的比例与输出尺寸算，只在这里算一次，落盘函数不重复推算。
+    const target = outputPixelsOf(claimed.task.ratio ?? "", claimed.task.outputSize ?? "");
+    const file = await writeArtifact({
+      runId: claimed.runId,
+      attempt: claimed.attempt,
+      image,
+      target,
+    });
     await options.store.saveArtifact({ runId: claimed.runId, ...file });
   }
 
