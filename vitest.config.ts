@@ -9,7 +9,7 @@ export default defineConfig({
   },
   test: {
     // 单测只覆盖纯逻辑；需要数据库的放 tests/integration，用单独配置。
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "scripts/**/*.test.mjs"],
     environment: "node",
   },
 });
