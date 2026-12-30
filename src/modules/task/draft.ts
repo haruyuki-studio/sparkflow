@@ -28,6 +28,8 @@ export interface TaskDraft {
   material: string;
   outputSize: string;
   sceneStyle: string | null;
+  category: string;
+  surface: string | null;
   unifyLight: boolean;
 }
 
@@ -48,16 +50,17 @@ export function deriveTaskTitle(
 }
 
 /**
- * 固化参数：没有场景风格参数的用途把 `sceneStyle` 落成 null，
- * 免得任务详情里出现一条与用途无关的「场景风格」。
+/**
+ * 固化参数：没有场景风格 / 承载物参数的用途把这两项落成 null，
+ * 免得任务详情里出现一条与用途无关的「场景风格」或「承载物」。
  */
 export function buildTaskDraft(
   input: CreateTaskInput,
   assets: readonly TaskAssetFacts[],
 ): TaskDraft {
-  const sceneStyle = TASK_SCENE_STYLE_PURPOSES.includes(input.purpose)
-    ? (input.sceneStyle ?? null)
-    : null;
+  const hasSceneParams = TASK_SCENE_STYLE_PURPOSES.includes(input.purpose);
+  const sceneStyle = hasSceneParams ? (input.sceneStyle ?? null) : null;
+  const surface = hasSceneParams ? (input.surface ?? null) : null;
 
   return {
     title: deriveTaskTitle(input.purpose, assets),
@@ -66,6 +69,8 @@ export function buildTaskDraft(
     material: input.material,
     outputSize: input.outputSize,
     sceneStyle,
+    category: input.category,
+    surface,
     unifyLight: input.unifyLight,
   };
 }

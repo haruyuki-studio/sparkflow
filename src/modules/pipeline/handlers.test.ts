@@ -81,6 +81,8 @@ function composeTask(): PipelineTaskSnapshot {
     material: "亚麻",
     outputSize: "1024x1024",
     sceneStyle: null,
+    category: "桌布",
+    surface: null,
     unifyLight: true,
     assetIds: { motif: "asset-1" },
   };
@@ -233,6 +235,8 @@ function taskOf(purpose: TaskPurpose): PipelineTaskSnapshot {
     material: "TPU",
     outputSize: "8K",
     sceneStyle: purpose === "compose" || purpose === "scene" ? "奶油原木" : null,
+    category: "餐桌垫",
+    surface: purpose === "compose" || purpose === "scene" ? "书桌" : null,
     unifyLight: true,
     assetIds,
   };

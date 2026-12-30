@@ -202,6 +202,13 @@ export async function reconfigureDraftTask(
     });
   }
 
+  if (input.surface && !TASK_SCENE_STYLE_PURPOSES.includes(purpose)) {
+    throw AppError.validationFailed("这个用途没有承载物参数", {
+      code: "TASK_SURFACE_NOT_APPLICABLE",
+      purpose,
+    });
+  }
+
   const assetIds = input.assetIds ?? task.assets.map(({ role, assetId }) => ({ role, assetId }));
   const facts = await resolveAssetFacts(purpose, assetIds);
   const record = await updateTaskWithAssetsRecord(
