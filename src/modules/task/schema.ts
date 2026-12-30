@@ -57,6 +57,50 @@ export type TaskMaterial = (typeof TASK_MATERIALS)[number];
 export const TASK_OUTPUT_SIZES = ["8K", "4K", "2K"] as const;
 export type TaskOutputSize = (typeof TASK_OUTPUT_SIZES)[number];
 
+/**
+ * 尺寸像素直写的约束（F-08）：与管线层的尺寸推导同一口径 —— 32 步进、512–8192。
+ *
+ * 这里不复用 `pipeline/paths.ts` 的常量：管线依赖任务模块，反向引用会成环。
+ */
+export const PIXEL_SIZE_MIN_EDGE = 512;
+export const PIXEL_SIZE_MAX_EDGE = 8192;
+export const PIXEL_SIZE_STEP = 32;
+export const PIXEL_SIZE_ERROR = "尺寸像素要 512–8192 之间、32 的倍数";
+
+const PIXEL_SIZE_PATTERN = /^\s*(\d+)\s*[x×]\s*(\d+)\s*$/;
+
+/** 像素直写 `宽x高` 的宽高（`x` 与 `×` 都收）；不是这个写法时返回 null。 */
+function pixelEdgesOf(value: string): readonly [number, number] | null {
+  const matched = PIXEL_SIZE_PATTERN.exec(value);
+  return matched ? [Number(matched[1]), Number(matched[2])] : null;
+}
+
+function isAllowedPixelEdge(edge: number): boolean {
+  return edge >= PIXEL_SIZE_MIN_EDGE && edge <= PIXEL_SIZE_MAX_EDGE && edge % PIXEL_SIZE_STEP === 0;
+}
+
+/** 像素直写：宽高都要是 32 的倍数且在 512–8192 之间，解析后统一成 `宽x高`。 */
+export const pixelSizeSchema = z.string().transform((value, ctx) => {
+  const edges = pixelEdgesOf(value);
+  if (!edges || !isAllowedPixelEdge(edges[0]) || !isAllowedPixelEdge(edges[1])) {
+    ctx.addIssue({ code: "custom", message: PIXEL_SIZE_ERROR });
+    return z.NEVER;
+  }
+  return `${edges[0]}x${edges[1]}`;
+});
+
+/** 任务的输出尺寸：档位名（8K / 4K / 2K）或像素直写（如 `1024x1536`）。 */
+export const taskOutputSizeSchema = z.union(
+  [z.enum(TASK_OUTPUT_SIZES), pixelSizeSchema],
+  PIXEL_SIZE_ERROR,
+);
+
+/** 界面上的尺寸文案：档位名原样，像素串写成 `宽×高`。 */
+export function outputSizeTextOf(outputSize: string): string {
+  const edges = pixelEdgesOf(outputSize);
+  return edges ? `${edges[0]}×${edges[1]}` : outputSize;
+}
+
 export const TASK_SCENE_STYLES = ["奶油原木", "ins 简约", "复古法式", "原木日式"] as const;
 export type TaskSceneStyle = (typeof TASK_SCENE_STYLES)[number];
 
@@ -160,7 +204,7 @@ export const createTaskSchema = z
     assetIds: z.array(taskAssetRefSchema).min(1, "至少选一张素材"),
     ratio: z.enum(TASK_RATIOS, "比例只能是 4:3、3:4 或 1:1"),
     material: z.enum(TASK_MATERIALS, "材质质感只能是 TPU、复合布、仿布或棉麻"),
-    outputSize: z.enum(TASK_OUTPUT_SIZES, "输出尺寸只能是 8K、4K 或 2K"),
+    outputSize: taskOutputSizeSchema,
     sceneStyle: z.enum(TASK_SCENE_STYLES, "场景风格不在可选范围内").optional(),
     category: z
       .enum(TASK_CATEGORIES, "品类只能是桌布、餐桌垫、电视柜垫、洗衣机垫或地垫")
@@ -184,7 +228,7 @@ export const createTaskBatchSchema = z
     assetIds: z.array(z.string().trim().min(1, "素材 id 不能为空")).min(1, "至少选一张素材"),
     ratio: z.enum(TASK_RATIOS, "比例只能是 4:3、3:4 或 1:1"),
     material: z.enum(TASK_MATERIALS, "材质质感只能是 TPU、复合布、仿布或棉麻"),
-    outputSize: z.enum(TASK_OUTPUT_SIZES, "输出尺寸只能是 8K、4K 或 2K"),
+    outputSize: taskOutputSizeSchema,
     sceneStyle: z.enum(TASK_SCENE_STYLES, "场景风格不在可选范围内").optional(),
     category: z
       .enum(TASK_CATEGORIES, "品类只能是桌布、餐桌垫、电视柜垫、洗衣机垫或地垫")
@@ -209,7 +253,7 @@ export const updateTaskParamsSchema = z.object({
   assetIds: z.array(taskAssetRefSchema).min(1, "至少选一张素材").optional(),
   ratio: z.enum(TASK_RATIOS, "比例只能是 4:3、3:4 或 1:1"),
   material: z.enum(TASK_MATERIALS, "材质质感只能是 TPU、复合布、仿布或棉麻"),
-  outputSize: z.enum(TASK_OUTPUT_SIZES, "输出尺寸只能是 8K、4K 或 2K"),
+  outputSize: taskOutputSizeSchema,
   sceneStyle: z.enum(TASK_SCENE_STYLES, "场景风格不在可选范围内").optional(),
   category: z
     .enum(TASK_CATEGORIES, "品类只能是桌布、餐桌垫、电视柜垫、洗衣机垫或地垫")

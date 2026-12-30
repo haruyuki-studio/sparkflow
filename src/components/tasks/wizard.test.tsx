@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import type { ReactNode } from "react";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PURPOSE_STAGE_KEYS, STAGE_KEY_LABELS } from "@/modules/pipeline/constants";
 import type { RunDetail, RunStageView } from "@/modules/pipeline/service";
 import type { TaskView } from "@/modules/task/service";
 
+import type { WizardAsset } from "./wizard-types";
 import { TaskWizard } from "./wizard";
 
 /**
@@ -133,5 +134,65 @@ describe("已建任务的向导第 3 步", () => {
     });
 
     expect(screen.queryByText("任务已创建，执行还没开始。")).toBeNull();
+  });
+});
+
+const motifAsset: WizardAsset = {
+  id: "asset-motif",
+  name: "碎花布",
+  kind: "motif",
+  kindLabel: "图案源图",
+  imageUrl: "/api/assets/asset-motif/file",
+};
+
+/** 打开四方连续向导的第 2 步：素材已在第 1 步选好，直接进「确认参数」。 */
+function openParamsStep() {
+  render(
+    <TaskWizard
+      assets={[motifAsset]}
+      defaults={{ ratio: "4:3", material: "TPU", outputSize: "8K" }}
+      rules={[]}
+      initialPurpose="seamless"
+      initialAssetId="asset-motif"
+    />,
+  );
+  fireEvent.click(screen.getByTestId("wizard-next"));
+}
+
+describe("确认参数的自定义输出尺寸（F-08）", () => {
+  it("AC-F08-3 选「自定义」填 1024 与 1536，提交的 outputSize 是 1024x1536", async () => {
+    fetchJson.mockImplementation(async (url: string, init?: { method?: string }) => {
+      if (init?.method === "POST") return { task: { ...taskView(), id: "task-2", outputSize: "1024x1536" } };
+      if (url === "/api/tasks/task-2/runs") return { runs: [] };
+      throw new Error(`未预期的请求：${url}`);
+    });
+    openParamsStep();
+
+    fireEvent.click(screen.getByRole("button", { name: "自定义" }));
+    fireEvent.change(screen.getByLabelText("宽（像素）"), { target: { value: "1024" } });
+    fireEvent.change(screen.getByLabelText("高（像素）"), { target: { value: "1536" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("wizard-submit"));
+    });
+
+    const posted = fetchJson.mock.calls.find(
+      ([, init]) => (init as { method?: string } | undefined)?.method === "POST",
+    );
+    expect(posted?.[0]).toBe("/api/tasks");
+    expect(JSON.parse((posted?.[1] as { body: string }).body).outputSize).toBe("1024x1536");
+  });
+
+  it("AC-F08-4 填 1000 与 1000 时原位提示，不发请求", async () => {
+    openParamsStep();
+
+    fireEvent.click(screen.getByRole("button", { name: "自定义" }));
+    fireEvent.change(screen.getByLabelText("宽（像素）"), { target: { value: "1000" } });
+    fireEvent.change(screen.getByLabelText("高（像素）"), { target: { value: "1000" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("wizard-submit"));
+    });
+
+    expect(screen.getByText("尺寸像素要 512–8192 之间、32 的倍数")).toBeTruthy();
+    expect(fetchJson).not.toHaveBeenCalled();
   });
 });

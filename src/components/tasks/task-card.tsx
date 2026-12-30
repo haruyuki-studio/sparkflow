@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Pill, type PillTone } from "@/components/ui/Pill";
 import { KIND_TAG_CLASS } from "@/components/ui/styles";
 import { formatDateTime } from "@/lib/format";
-import type { TaskPurpose, TaskStatus } from "@/modules/task/schema";
+import { outputSizeTextOf, type TaskPurpose, type TaskStatus } from "@/modules/task/schema";
 import type { TaskView } from "@/modules/task/service";
 
 import { thumbnailStyle } from "./task-thumbnail";
@@ -28,7 +28,13 @@ export interface TaskCardProps {
 }
 
 export function TaskCard({ task }: TaskCardProps) {
-  const meta = [task.ratio, task.material, task.outputSize].filter(Boolean).join(" · ");
+  const meta = [
+    task.ratio,
+    task.material,
+    task.outputSize ? outputSizeTextOf(task.outputSize) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <li className="flex items-center gap-3 rounded-lg border border-line bg-panel p-3 shadow-card">

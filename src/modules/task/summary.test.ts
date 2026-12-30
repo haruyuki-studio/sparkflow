@@ -121,3 +121,17 @@ describe("任务摘要", () => {
     expect(rows.at(-1)?.value).toBe("碎花布 + 奶油餐桌");
   });
 });
+
+describe("自定义输出尺寸的摘要文案（F-08）", () => {
+  it("AC-F08-3 像素直写的尺寸在比例 / 尺寸行写成 宽×高", () => {
+    const rows = buildTaskSummaryRows({
+      purpose: "seamless",
+      ratio: "4:3",
+      outputSize: "1024x1536",
+      material: "TPU",
+      assets: [{ role: "motif", name: "碎花布" }],
+    });
+
+    expect(rows.find((row) => row.label === "比例 / 尺寸")?.value).toBe("4:3 · 1024×1536");
+  });
+});
