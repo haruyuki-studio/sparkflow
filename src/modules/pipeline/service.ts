@@ -30,6 +30,13 @@ import {
   LONG_IMAGE_MAX_SOURCES,
   tooFewLongImageSources,
 } from "./long-image";
+import {
+  fitPlanOf,
+  noArtifactForPostProcess,
+  postFilenameOf,
+  upscalePlanOf,
+  type PostSize,
+} from "./post";
 
 export interface RunView {
   id: string;
@@ -205,3 +212,86 @@ export async function getLongImage(taskId: string, width: number | null): Promis
   return { bytes, mimeType: "image/png" };
 }
 
+/** 后处理请求：放大只要目标长边，统一尺寸只要画布像素。 */
+export type PostProcessRequest =
+  | { op: "upscale"; edge: number }
+  | { op: "fit"; canvas: PostSize };
+
+/** 后处理的字节、内容类型与下载文件名。 */
+export interface PostProcessedBytes {
+  bytes: Buffer;
+  mimeType: string;
+  filename: string;
+}
+
+/** 统一尺寸留白用的底色：与白底流程交付的底色一致。 */
+const POST_FILL_BACKGROUND = { r: 255, g: 255, b: 255 };
+
+/**
+ * 后处理（`docs/acceptance/test-cases.md` 的 F-02）：把成品图放大或统一尺寸。
+ *
+ * 来源与商品长图同一处——该任务「已完成」执行的最新一张成品图。与长图一样实时算、
+ * 不落库：重做之后成品图变了，后处理结果自然跟着变。
+ */
+export async function getPostProcessed(
+  taskId: string,
+  request: PostProcessRequest,
+): Promise<PostProcessedBytes> {
+  // 任务不存在时报 404，而不是把「没有成品图」说成 409。
+  const task = await getTask(taskId);
+
+  const records = await listDoneArtifactRecords(taskId);
+  const latest = records.at(-1);
+  if (!latest) {
+    throw noArtifactForPostProcess();
+  }
+
+  const source = await readFile(resolveStoragePath(latest.storageKey));
+  const bytes =
+    request.op === "upscale"
+      ? await upscaleArtifactTo(source, request.edge)
+      : await fitArtifactInto(source, request.canvas);
+
+  return { bytes, mimeType: "image/png", filename: postFilenameOf(task.title, request.op) };
+}
+
+/** 解码后的实际像素：以文件为准，不依赖库里记的宽高。 */
+async function pixelsOf(source: Buffer): Promise<PostSize> {
+  const { width, height } = await sharp(source).metadata();
+  return { width: width ?? 0, height: height ?? 0 };
+}
+
+/** 按长边等比放大；源已经够大时原样转成 PNG，不做无意义的重新采样。 */
+async function upscaleArtifactTo(source: Buffer, edge: number): Promise<Buffer> {
+  const size = await pixelsOf(source);
+  const plan = upscalePlanOf(size, edge);
+  if (plan.width === size.width && plan.height === size.height) {
+    return sharp(source).png().toBuffer();
+  }
+
+  return sharp(source)
+    .resize({ width: plan.width, height: plan.height, fit: "fill", kernel: "lanczos3" })
+    .png()
+    .toBuffer();
+}
+
+/** 等比缩到整张装得进画布，居中贴在白底画布上，剩余区域留白。 */
+async function fitArtifactInto(source: Buffer, canvas: PostSize): Promise<Buffer> {
+  const plan = fitPlanOf(await pixelsOf(source), canvas);
+  const fitted = await sharp(source)
+    .resize({ width: plan.width, height: plan.height, fit: "fill" })
+    .png()
+    .toBuffer();
+
+  return sharp({
+    create: {
+      width: canvas.width,
+      height: canvas.height,
+      channels: 3,
+      background: POST_FILL_BACKGROUND,
+    },
+  })
+    .composite([{ input: fitted, left: plan.pasteLeft, top: plan.pasteTop }])
+    .png()
+    .toBuffer();
+}

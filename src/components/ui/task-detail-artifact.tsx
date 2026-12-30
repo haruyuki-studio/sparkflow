@@ -7,23 +7,61 @@
  * 轮询只发生在执行还没结束的时候；一旦落定就 `router.refresh()` 让服务端把自检与动作重新算一遍 ——
  * 这样「自检结论」只有服务端一个来源，界面不会自己拼一个「看起来通过」的状态。
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 
 import { fetchJson } from "@/components/api";
 import { Panel } from "@/components/ui/Panel";
 import { failureMessageOf } from "@/components/ui/failure-message";
-import { buttonClass, chipClass, noticeClass } from "@/components/ui/styles";
+import { INPUT_CLASS, buttonClass, chipClass, noticeClass } from "@/components/ui/styles";
 import { aspectRatioOf, seamNoteOf } from "@/components/ui/task-detail-labels";
+import { MIN_EDGE, OUTPUT_MAX_EDGE, SIZE_STEP } from "@/modules/pipeline/paths";
+import { POST_NEEDS_ARTIFACT_MESSAGE, isPostEdgeOf } from "@/modules/pipeline/post";
 import type { RunDetail } from "@/modules/pipeline/service";
 import type { ValidationSeamView } from "@/modules/validation/service";
 
 /** 预览取 960 宽：够看清接缝，又不必拉原图（与向导第 3 步同一档）。 */
 const PREVIEW_WIDTH = 960;
 const POLL_INTERVAL_MS = 1000;
+/** 「统一尺寸」输入框的初始画布：与 2K 档位同宽的方形，界面上再按需改。 */
+const DEFAULT_FIT_EDGE = 2048;
 
 function isActive(status: string): boolean {
   return status === "pending" || status === "running";
+}
+
+/**
+ * 后处理的下载控件：能点就是带 `download` 的链接，不能点就是真的禁用按钮。
+ *
+ * 不用 `aria-disabled` 挂在链接上——那样按钮看着灰了，点下去照样发请求，
+ * 也会留下一个「看起来禁用、其实可用」的状态给读屏与用例。
+ */
+function PostDownload({
+  href,
+  testId,
+  children,
+}: {
+  /** 为 null 表示当前没有可处理的来源或参数不成立。 */
+  href: string | null;
+  testId: string;
+  children: ReactNode;
+}) {
+  const className = buttonClass({ variant: "secondary", size: "sm" });
+
+  if (href === null) {
+    return (
+      <button type="button" className={className} disabled data-testid={testId}>
+        {children}
+      </button>
+    );
+  }
+
+  // 空值的 `download` 让浏览器按响应头的 `content-disposition` 取文件名（任务标题-操作.png）。
+  return (
+    <a className={className} href={href} download data-testid={testId}>
+      {children}
+    </a>
+  );
 }
 
 export interface TaskDetailArtifactProps {
@@ -52,6 +90,9 @@ export function TaskDetailArtifact({
   const [tiled, setTiled] = useState(false);
   /** 商品长图按需展开：不点就不合成，省掉一次整图的读盘与解码。 */
   const [longImageOpen, setLongImageOpen] = useState(false);
+  /** 统一尺寸的画布宽高：按字符串存，输入过程中允许暂时不是合法像素。 */
+  const [fitWidth, setFitWidth] = useState(`${DEFAULT_FIT_EDGE}`);
+  const [fitHeight, setFitHeight] = useState(`${DEFAULT_FIT_EDGE}`);
 
   const active = run ? isActive(run.status) : false;
 
@@ -93,6 +134,12 @@ export function TaskDetailArtifact({
   // 长图是「多张成品图」的派生物：一张不叫长图，按钮置灰并把原因写在面板里。
   const canComposeLongImage = artifactCount >= 2;
   const longImageUrl = `/api/tasks/${taskId}/long-image`;
+  // 后处理是成品图的派生操作：没有成品图就没有可处理的源，按钮置灰并在面板里写明原因。
+  const hasArtifact = artifactCount > 0;
+  const fitSizeOk = isPostEdgeOf(Number(fitWidth)) && isPostEdgeOf(Number(fitHeight));
+  const postUrl = (query: string) => `/api/tasks/${taskId}/post-processed?${query}`;
+  const upscaleUrl = postUrl(`op=upscale&edge=${OUTPUT_MAX_EDGE}`);
+  const fitUrl = postUrl(`op=fit&w=${fitWidth}&h=${fitHeight}`);
   const seamNote = seamless ? seamNoteOf(seam) : null;
   const failedStage = run?.stages.find((stage) => stage.status === "failed") ?? null;
   // 失败原因与向导第 3 步说同一句（MKACG-1086 AC-2）：详情页也要说清为什么没出图。
@@ -211,6 +258,55 @@ export function TaskDetailArtifact({
             </div>
           </div>
         ) : null}
+      </div>
+
+      <div className="mt-4 space-y-2 border-t border-line pt-3" data-testid="post-panel">
+        <div className="flex flex-wrap items-center gap-2">
+          <PostDownload href={hasArtifact ? upscaleUrl : null} testId="post-upscale">
+            放大到 8K 长边
+          </PostDownload>
+          <span className="flex items-center gap-1 text-footnote text-ink-secondary">
+            <input
+              className={`${INPUT_CLASS} w-24`}
+              type="number"
+              inputMode="numeric"
+              min={MIN_EDGE}
+              max={OUTPUT_MAX_EDGE}
+              step={SIZE_STEP}
+              value={fitWidth}
+              aria-label="统一尺寸的宽"
+              onChange={(event) => setFitWidth(event.target.value)}
+              data-testid="post-fit-width"
+            />
+            ×
+            <input
+              className={`${INPUT_CLASS} w-24`}
+              type="number"
+              inputMode="numeric"
+              min={MIN_EDGE}
+              max={OUTPUT_MAX_EDGE}
+              step={SIZE_STEP}
+              value={fitHeight}
+              aria-label="统一尺寸的高"
+              onChange={(event) => setFitHeight(event.target.value)}
+              data-testid="post-fit-height"
+            />
+          </span>
+          <PostDownload href={hasArtifact && fitSizeOk ? fitUrl : null} testId="post-fit">
+            统一尺寸
+          </PostDownload>
+        </div>
+        <p className="text-footnote text-ink-tertiary">放大只补像素，不增加细节</p>
+        {hasArtifact && !fitSizeOk ? (
+          <p className="text-footnote text-ink-tertiary" data-testid="post-fit-hint">
+            统一尺寸的宽高要是 {MIN_EDGE} 到 {OUTPUT_MAX_EDGE} 之间、{SIZE_STEP} 的整数倍
+          </p>
+        ) : null}
+        {hasArtifact ? null : (
+          <p className="text-footnote text-ink-tertiary" data-testid="post-hint">
+            {POST_NEEDS_ARTIFACT_MESSAGE}
+          </p>
+        )}
       </div>
 
       {failureMessage ? (
