@@ -5,8 +5,11 @@
  *
  * 复制的是原文：单块复制只给那一块的文字，「复制全部」按商品名、材质名、营销文案、风险提示
  * 四段排列、段间空一行 —— 顺序与拼法来自文案模块的 `copyAllText`，这里不再拼一遍。
+ * 风险提示一块内含三节（主图 / 详情图 / 锁定 SKU 规格图），每节一行带小标题，
+ * 行文与 `copyBlockText` 给出的 `text` 逐字一致：看到什么就复制到什么。
  * 复制不成功要说出来（浏览器不支持自动复制时提示手动选中），不能按了没反应。
  */
+import { Fragment } from "react";
 import { useToast } from "@/components/ui/Toast";
 import { buttonClass } from "@/components/ui/styles";
 import { copyTextToClipboard } from "@/modules/copy/clipboard";
@@ -54,12 +57,29 @@ export function CopyBlocks({ blocks, allText }: CopyBlocksProps) {
                 复制{block.label}
               </button>
             </div>
-            <p
-              className="whitespace-pre-line break-words text-body text-ink"
-              data-testid={`copy-block-text-${block.key}`}
-            >
-              {block.text}
-            </p>
+            {block.sections ? (
+              <p
+                className="whitespace-pre-line break-words text-body text-ink"
+                data-testid={`copy-block-text-${block.key}`}
+              >
+                {block.sections.map((section, index) => (
+                  <Fragment key={section.key}>
+                    {index === 0 ? null : <br />}
+                    <span data-testid={`copy-block-section-${section.key}`}>
+                      <span className="font-semibold">{section.label}：</span>
+                      {section.text}
+                    </span>
+                  </Fragment>
+                ))}
+              </p>
+            ) : (
+              <p
+                className="whitespace-pre-line break-words text-body text-ink"
+                data-testid={`copy-block-text-${block.key}`}
+              >
+                {block.text}
+              </p>
+            )}
           </li>
         ))}
       </ul>

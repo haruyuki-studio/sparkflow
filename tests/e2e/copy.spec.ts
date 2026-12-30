@@ -14,13 +14,31 @@ import { ensureAccount } from "./support/auth";
  */
 const SUFFIX = "文案接口验收";
 
+/** 风险提示的三节：与 `src/modules/gateway/copy.ts` 的 `COPY_RISK_KEYS` 同序。 */
+const RISK_KEYS = ["main", "detail", "sku"] as const;
+type RiskKey = (typeof RISK_KEYS)[number];
+const RISK_LABELS: Record<RiskKey, string> = {
+  main: "主图风险",
+  detail: "详情图风险",
+  sku: "锁定 SKU 规格图风险",
+};
+
+/** 风险提示这一块的原文：一行一节、行首是小标题，与 `copyBlockText` 的拼法一致。 */
+function riskText(riskNotes: Record<RiskKey, string>): string {
+  return RISK_KEYS.map((key) => `${RISK_LABELS[key]}：${riskNotes[key]}`).join("\n");
+}
+
 /** mock 客户端产出的那一份：`src/modules/copy/generator.ts` 的 `MOCK_COPY_DRAFT`，改动要同步改用例。 */
 const MOCK_DOC = {
   productNames: ["云纹桌布", "奶油云纹布"],
   materialName: "仿棉麻",
   marketingDaily: "云纹落在桌面上，安静又耐看。",
   marketingPromo: "限时活动开抢，先到先得。",
-  riskNote: "大促期间主图与详情图可替换，SKU 锁定时段规格图不可替换。",
+  riskNotes: {
+    main: "同一张主图只放一个规格，不可叠放多件。",
+    detail: "尺寸、颜色与材质可能与实物存在合理误差，介意慎拍。",
+    sku: "锁定 SKU 规格图仅限下单时选定，之后不随活动更换。",
+  },
 };
 
 /** 等 worker 认领并跑完的上限：worker 轮询 1 秒一次，留足余量。 */
@@ -32,7 +50,7 @@ interface CopyDocBody {
   materialName: string;
   marketingDaily: string;
   marketingPromo: string;
-  riskNote: string;
+  riskNotes: Record<RiskKey, string>;
 }
 
 interface CopyEntryBody {
@@ -133,7 +151,7 @@ test("生成四块文案后再读清单，四段原文按固定顺序排列（MU
     MOCK_DOC.productNames.join("\n"),
     MOCK_DOC.materialName,
     `${MOCK_DOC.marketingDaily}\n${MOCK_DOC.marketingPromo}`,
-    MOCK_DOC.riskNote,
+    riskText(MOCK_DOC.riskNotes),
   ]);
 
   expect(entry.title).toBe(`任务 ${SUFFIX} generated`);
@@ -187,7 +205,11 @@ test("手动编辑落在同一份文案上（MAY）", async ({ request }) => {
       materialName: "复合布",
       marketingDaily: "改过的日常版。",
       marketingPromo: "限时改过的活动版。",
-      riskNote: "改过的风险提示。",
+      riskNotes: {
+        main: "改过的主图风险。",
+        detail: "改过的详情图风险。",
+        sku: "改过的锁定 SKU 规格图风险。",
+      },
     },
   });
 
@@ -197,7 +219,8 @@ test("手动编辑落在同一份文案上（MAY）", async ({ request }) => {
 
   const mine = (await entries(request)).find((item) => item.taskId === taskId);
   expect(mine?.doc?.marketingDaily).toBe("改过的日常版。");
-  expect(mine?.allText).toContain("改过的风险提示。");
+  expect(mine?.allText).toContain("改过的主图风险。");
+  expect(mine?.allText).toContain("改过的锁定 SKU 规格图风险。");
 });
 
 test("编辑时空掉一块会被挡下，库里还是原来那份（MUST 6）", async ({ request }) => {
@@ -210,13 +233,28 @@ test("编辑时空掉一块会被挡下，库里还是原来那份（MUST 6）",
       materialName: MOCK_DOC.materialName,
       marketingDaily: "   ",
       marketingPromo: MOCK_DOC.marketingPromo,
-      riskNote: MOCK_DOC.riskNote,
+      riskNotes: MOCK_DOC.riskNotes,
     },
   });
 
   expect(response.status()).toBe(400);
   const mine = (await entries(request)).find((item) => item.taskId === taskId);
   expect(mine?.doc?.marketingDaily).toBe(original.doc?.marketingDaily);
+
+  // 风险提示少写一节同样被挡下，库里还是原来那份（AC-F07-4）。
+  const riskResponse = await request.patch(`/api/copy-docs/${taskId}`, {
+    data: {
+      productNames: MOCK_DOC.productNames,
+      materialName: MOCK_DOC.materialName,
+      marketingDaily: MOCK_DOC.marketingDaily,
+      marketingPromo: MOCK_DOC.marketingPromo,
+      riskNotes: { ...MOCK_DOC.riskNotes, sku: "   " },
+    },
+  });
+
+  expect(riskResponse.status()).toBe(400);
+  const after = (await entries(request)).find((item) => item.taskId === taskId);
+  expect(after?.doc?.riskNotes.sku).toBe(original.doc?.riskNotes.sku);
 });
 
 test("任务没完成时不入队，清单里也不出现这条（MUST 4）", async ({ request }) => {

@@ -14,7 +14,11 @@ export const MOCK_COPY_DRAFT = {
   materialName: "仿棉麻",
   marketingDaily: "云纹落在桌面上，安静又耐看。",
   marketingPromo: "限时活动开抢，先到先得。",
-  riskNote: "大促期间主图与详情图可替换，SKU 锁定时段规格图不可替换。",
+  riskNotes: {
+    main: "同一张主图只放一个规格，不可叠放多件。",
+    detail: "尺寸、颜色与材质可能与实物存在合理误差，介意慎拍。",
+    sku: "锁定 SKU 规格图仅限下单时选定，之后不随活动更换。",
+  },
 } as const;
 
 export class MockCopyClient implements CopyClient {

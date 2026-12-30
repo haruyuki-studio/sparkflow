@@ -25,14 +25,14 @@
 | 商品名 | 两个备选 | 四字 / 五字 |
 | 材质名 | 一个 | 三字，规避「皮 / 革 / 膜 / 硅」 |
 | 营销文案 | 日常版 + 活动版 | 活动版加「限时活动开抢，先到先得」之类限时卖点 |
-| 风险提示 | 一句 | 大促期间主图与详情图可替换，SKU 锁定时段规格图不可替换 |
+| 风险提示 | 三节：主图风险 / 详情图风险 / 锁定 SKU 规格图风险 | 各一句：同一张主图只出现一个规格、SKU 不混淆；尺寸、颜色、材质与实物存在合理误差；规格图一经锁定不随活动变化 |
 
 ## 设计契约
 
 ### MUST
 
 1. **文案归属任务**：一个任务最多一份 `copy_doc`，四块内容齐全（两个商品名、一个材质名、
-   日常版与活动版营销文案、一句风险提示）。
+   日常版与活动版营销文案、三节风险提示：主图风险、详情图风险与锁定 SKU 规格图风险各一句）。
 2. **生成只走模型网关**：文案由 `gateway(role = 'copy')` 与 `agent_binding(role = 'copy')` 的
    文案 Agent 生成；不得内置固定模板冒充模型输出。
 3. **复制即原文**：点复制或「复制全部」得到的文本与页面显示逐字一致；
@@ -63,7 +63,7 @@
 
 | 对象 | 关键字段 |
 | --- | --- |
-| `copy_doc` | task_id、product_names、material_name、marketing_daily、marketing_promo、risk_note |
+| `copy_doc` | task_id、product_names、material_name、marketing_daily、marketing_promo、risk_main、risk_detail、risk_sku |
 
 `product_names` 存 2 个备选（一个四字、一个五字）。
 

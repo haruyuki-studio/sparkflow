@@ -2,10 +2,13 @@
  * 配套文案的持久化（docs/prd/00-overview.md 第 7 节 `copy_doc`、`copy_job`）。
  *
  * 一个任务一份文案，`task_id` 就是主键；`product_names` 存两个备选。
+ * 风险提示三节在库里是三列（`risk_main` / `risk_detail` / `risk_sku`），
+ * 读出来合成一组 `riskNotes`、写下去拆回三列 —— 只在 `repo` 这一层来回换，别处只认一组。
  * `copy_job` 记「谁在等生成」：请求线程只入队，生成在 worker 里跑（AGENTS.md 硬性规则 7）。
  */
 import { Prisma } from "@/generated/prisma/client";
 import { getDb } from "@/lib/db";
+import type { CopyRiskKey } from "@/modules/gateway/copy";
 import { COPY_JOB_STATUSES, type CopyJobStatus } from "./constants";
 
 export interface CopyDocRecord {
@@ -14,7 +17,8 @@ export interface CopyDocRecord {
   materialName: string;
   marketingDaily: string;
   marketingPromo: string;
-  riskNote: string;
+  /** 风险提示三节：主图、详情图、锁定 SKU 规格图，各一句。 */
+  riskNotes: Record<CopyRiskKey, string>;
 }
 
 /** 一条待在 worker 里跑的生成任务。 */
@@ -33,8 +37,21 @@ const COPY_DOC_SELECT = {
   materialName: true,
   marketingDaily: true,
   marketingPromo: true,
-  riskNote: true,
+  riskMain: true,
+  riskDetail: true,
+  riskSku: true,
 } as const;
+
+type CopyDocRow = {
+  taskId: string;
+  productNames: string[];
+  materialName: string;
+  marketingDaily: string;
+  marketingPromo: string;
+  riskMain: string;
+  riskDetail: string;
+  riskSku: string;
+};
 
 const COPY_JOB_SELECT = {
   taskId: true,
@@ -43,6 +60,32 @@ const COPY_JOB_SELECT = {
   requestedAt: true,
   finishedAt: true,
 } as const;
+
+/** 库里三列 → 代码里的一组。 */
+function toDocRecord(row: CopyDocRow): CopyDocRecord {
+  return {
+    taskId: row.taskId,
+    productNames: row.productNames,
+    materialName: row.materialName,
+    marketingDaily: row.marketingDaily,
+    marketingPromo: row.marketingPromo,
+    riskNotes: { main: row.riskMain, detail: row.riskDetail, sku: row.riskSku },
+  };
+}
+
+/** 代码里的一组 → 库里三列（写入时用，`update` 那半边从这份里逐列取）。 */
+function toDocColumns(input: CopyDocRecord): CopyDocRow {
+  return {
+    taskId: input.taskId,
+    productNames: input.productNames,
+    materialName: input.materialName,
+    marketingDaily: input.marketingDaily,
+    marketingPromo: input.marketingPromo,
+    riskMain: input.riskNotes.main,
+    riskDetail: input.riskNotes.detail,
+    riskSku: input.riskNotes.sku,
+  };
+}
 
 /**
  * 写进 `error` 列的值。Prisma 要求「显式 JSON null」用 `Prisma.JsonNull`，
@@ -71,27 +114,33 @@ function toJobRecord(row: {
 }
 
 export async function findCopyDocRecord(taskId: string): Promise<CopyDocRecord | null> {
-  return getDb().copyDoc.findUnique({ where: { taskId }, select: COPY_DOC_SELECT });
+  const row = await getDb().copyDoc.findUnique({ where: { taskId }, select: COPY_DOC_SELECT });
+  return row ? toDocRecord(row) : null;
 }
 
 export async function upsertCopyDocRecord(input: CopyDocRecord): Promise<CopyDocRecord> {
-  return getDb().copyDoc.upsert({
+  const columns = toDocColumns(input);
+  const row = await getDb().copyDoc.upsert({
     where: { taskId: input.taskId },
-    create: input,
+    create: columns,
     update: {
-      productNames: input.productNames,
-      materialName: input.materialName,
-      marketingDaily: input.marketingDaily,
-      marketingPromo: input.marketingPromo,
-      riskNote: input.riskNote,
+      productNames: columns.productNames,
+      materialName: columns.materialName,
+      marketingDaily: columns.marketingDaily,
+      marketingPromo: columns.marketingPromo,
+      riskMain: columns.riskMain,
+      riskDetail: columns.riskDetail,
+      riskSku: columns.riskSku,
     },
     select: COPY_DOC_SELECT,
   });
+  return toDocRecord(row);
 }
 
 /** 全部文案行；「只列已完成任务」由 `./service` 按任务状态筛，这里不重复一条 join。 */
 export async function listCopyDocRecords(): Promise<CopyDocRecord[]> {
-  return getDb().copyDoc.findMany({ select: COPY_DOC_SELECT });
+  const rows = await getDb().copyDoc.findMany({ select: COPY_DOC_SELECT });
+  return rows.map(toDocRecord);
 }
 
 export async function findCopyJobRecord(taskId: string): Promise<CopyJobRecord | null> {

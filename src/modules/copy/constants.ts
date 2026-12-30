@@ -7,6 +7,8 @@
  */
 import {
   BANNED_MATERIAL_CHARS,
+  COPY_RISK_KEYS,
+  COPY_RISK_SECTIONS,
   MATERIAL_NAME_LENGTH,
   PRODUCT_NAME_LENGTHS,
   PROMO_URGENCY_WORDS,
@@ -25,17 +27,22 @@ export const COPY_BLOCK_LABELS: Record<CopyBlockKey, string> = {
 
 const BANNED_CHARS_TEXT = BANNED_MATERIAL_CHARS.map((char) => `「${char}」`).join("");
 const URGENCY_TEXT = PROMO_URGENCY_WORDS.join(" / ");
+/** 风险提示三节的标题，按主图 / 详情图 / 锁定 SKU 规格图的顺序。 */
+const RISK_SECTIONS_TEXT = COPY_RISK_KEYS.map((key) => COPY_RISK_SECTIONS[key].label).join(" / ");
 
 /** 每块写什么样（docs/design/workbench.md §8.5 的「规则」一列）。 */
 export const COPY_BLOCK_RULES: Record<CopyBlockKey, string> = {
   productNames: `两个备选，一个 ${PRODUCT_NAME_LENGTHS[0]} 字、一个 ${PRODUCT_NAME_LENGTHS[1]} 字`,
   materialName: `${MATERIAL_NAME_LENGTH} 个字，不含 ${BANNED_CHARS_TEXT}`,
   marketing: `日常版 + 活动版，活动版带限时卖点（${URGENCY_TEXT} 任一处）`,
-  riskNote: "一句，写清使用与售卖的边界",
+  riskNote: `三节各一句：${RISK_SECTIONS_TEXT}`,
 };
 
 /** 「复制全部」时四块之间空一行（docs/prd/06 MUST 3）。 */
 export const COPY_BLOCK_SEPARATOR = "\n\n";
+
+/** 风险提示三节之间一行一个（同属一块，不再空行，读起来是一条风险说明）。 */
+export const COPY_RISK_SECTION_SEPARATOR = "\n";
 
 /**
  * 材质名的备选（docs/prd/06 SHOULD：仍命中禁用字时改用不含禁用字的备选并记一条说明）。

@@ -2,7 +2,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 
 import { getDb } from "@/lib/db";
 import { isAppError } from "@/lib/errors";
-import type { ChatMessage, CopyClient } from "@/modules/gateway/copy";
+import {
+  COPY_RISK_KEYS,
+  COPY_RISK_SECTIONS,
+  type ChatMessage,
+  type CopyClient,
+} from "@/modules/gateway/copy";
 import {
   enqueueCopyDoc,
   generateCopyDoc,
@@ -32,8 +37,17 @@ const GOOD_DRAFT = {
   materialName: "仿棉麻",
   marketingDaily: "云纹落在桌面上，安静又耐看。",
   marketingPromo: "限时活动开抢，先到先得。",
-  riskNote: "大促期间主图与详情图可替换。",
+  riskNotes: {
+    main: "同一张主图只放一个规格。",
+    detail: "尺寸与颜色可能与实物存在合理误差。",
+    sku: "锁定 SKU 规格图不随活动变化。",
+  },
 };
+
+/** 风险提示一块的原文：三节各一行、行首是小标题，与 `copyBlockText` 的拼法一致。 */
+const RISK_TEXT = COPY_RISK_KEYS.map(
+  (key) => `${COPY_RISK_SECTIONS[key].label}：${GOOD_DRAFT.riskNotes[key]}`,
+).join("\n");
 
 /** 材质名命中禁用字、商品名一个三字一个两字：修正救不回来，必须整体失败。 */
 const BAD_DRAFT = {
@@ -41,7 +55,11 @@ const BAD_DRAFT = {
   materialName: "真皮革",
   marketingDaily: "云纹落在桌面上。",
   marketingPromo: "活动进行中。",
-  riskNote: "大促期间主图可替换。",
+  riskNotes: {
+    main: "同一张主图只放一个规格。",
+    detail: "尺寸与颜色可能有合理误差。",
+    sku: "规格图锁定后不随活动变化。",
+  },
 };
 
 interface FakeClient extends CopyClient {
@@ -103,7 +121,16 @@ async function makeTask(
 
 async function putCopyDoc(taskId: string, materialName = "仿棉麻"): Promise<void> {
   await getDb().copyDoc.create({
-    data: { taskId, ...GOOD_DRAFT, materialName },
+    data: {
+      taskId,
+      productNames: GOOD_DRAFT.productNames,
+      materialName,
+      marketingDaily: GOOD_DRAFT.marketingDaily,
+      marketingPromo: GOOD_DRAFT.marketingPromo,
+      riskMain: GOOD_DRAFT.riskNotes.main,
+      riskDetail: GOOD_DRAFT.riskNotes.detail,
+      riskSku: GOOD_DRAFT.riskNotes.sku,
+    },
   });
 }
 
@@ -218,7 +245,7 @@ describe("配套文案（集成）", () => {
         "云纹桌布\n奶油云纹布",
         "仿棉麻",
         "云纹落在桌面上，安静又耐看。\n限时活动开抢，先到先得。",
-        "大促期间主图与详情图可替换。",
+        RISK_TEXT,
       ].join("\n\n"),
     );
     // 落库后再读一次，确认不是只有返回值好看。
