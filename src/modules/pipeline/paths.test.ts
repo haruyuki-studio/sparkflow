@@ -3,10 +3,14 @@ import { TASK_PURPOSE_SLOTS, type TaskPurpose } from "@/modules/task/schema";
 import {
   assetsLineOf,
   outputSpecOf,
+  outputEdgeOf,
+  outputPixelsOf,
+  outputSizeLabelOf,
   pixelSizeOf,
   promptParamsOf,
   purposePathOf,
   PURPOSE_PATHS,
+  UPSTREAM_MAX_EDGE,
 } from "./paths";
 
 const PURPOSES: readonly TaskPurpose[] = ["compose", "white", "seamless", "scene"];
@@ -106,8 +110,8 @@ describe("四条用途的参数映射与输出规格", () => {
     expect(pixelSizeOf("1:1", "8K")).toBe("4096x4096");
   });
 
-  it("AC-1073-1 4K / 2K 与 8K 拉开档位差距", () => {
-    expect(pixelSizeOf("4:3", "4K")).toBe("3072x2304");
+  it("AC-1073-1 4K 已取满上游上限（4K 成品正好是上游能力），2K 减半", () => {
+    expect(pixelSizeOf("4:3", "4K")).toBe("4096x3072");
     expect(pixelSizeOf("4:3", "2K")).toBe("2048x1536");
     expect(pixelSizeOf("3:4", "2K")).toBe("1536x2048");
   });
@@ -143,5 +147,45 @@ describe("四条用途的参数映射与输出规格", () => {
       material: "",
       size: null,
     });
+  });
+});
+
+describe("成品目标像素与上游上限（F-03）", () => {
+  it("AC-F03-1 三档输出尺寸的成品长边是 8192 / 4096 / 2048", () => {
+    expect(outputEdgeOf("8K")).toBe(8192);
+    expect(outputEdgeOf("4K")).toBe(4096);
+    expect(outputEdgeOf("2K")).toBe(2048);
+    expect(outputEdgeOf("12K")).toBeNull();
+  });
+
+  it("AC-F03-1 8K 请求上游仍受 4096 上限约束，成品才按 8192 落", () => {
+    for (const ratio of ["4:3", "3:4", "1:1"]) {
+      const [width, height] = pixelSizeOf(ratio, "8K")!.split("x").map(Number);
+      expect(Math.max(width, height)).toBe(UPSTREAM_MAX_EDGE);
+      expect(Math.max(width, height)).toBeLessThan(outputEdgeOf("8K")!);
+    }
+  });
+
+  it("AC-F03-1 成品目标像素按档位长边配比例算短边", () => {
+    expect(outputPixelsOf("4:3", "8K")).toEqual({ width: 8192, height: 6144 });
+    expect(outputPixelsOf("3:4", "8K")).toEqual({ width: 6144, height: 8192 });
+    expect(outputPixelsOf("1:1", "4K")).toEqual({ width: 4096, height: 4096 });
+    expect(outputPixelsOf("4:3", "2K")).toEqual({ width: 2048, height: 1536 });
+  });
+
+  it("AC-F03-1 输出尺寸直接写像素时成品像素就是那几个像素", () => {
+    expect(outputPixelsOf("4:3", "1024x1024")).toEqual({ width: 1024, height: 1024 });
+  });
+
+  it("AC-F03-1 比例或档位没登记时不给成品像素，按上游像素落盘", () => {
+    expect(outputPixelsOf("16:9", "8K")).toBeNull();
+    expect(outputPixelsOf("4:3", "12K")).toBeNull();
+    expect(outputPixelsOf("", "")).toBeNull();
+  });
+
+  it("AC-F03-1 界面回读的档位文案带成品长边", () => {
+    expect(outputSizeLabelOf("8K")).toBe("8K（长边 8192）");
+    expect(outputSizeLabelOf("2K")).toBe("2K（长边 2048）");
+    expect(outputSizeLabelOf("1024x1024")).toBe("1024x1024");
   });
 });
