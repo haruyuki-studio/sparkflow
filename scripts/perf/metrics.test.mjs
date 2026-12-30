@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   METRIC_DEFS,
+  appEnvOf,
   isDecline,
+  isLoopbackBaseUrl,
   median,
   p95,
   renderPerfJson,
   renderTable,
   shanghaiDate,
   verdictOf,
+  vmRssMiB,
 } from "./metrics.mjs";
 
 describe("AC-2 p95", () => {
@@ -103,8 +106,8 @@ describe("AC-2 shanghaiDate", () => {
 describe("AC-2 结果表与机器可读块", () => {
   const rows = [
     { ...METRIC_DEFS[0], value: 9, result: "pass" },
-    { ...METRIC_DEFS[13], value: 2.35, result: "pass" },
-    { ...METRIC_DEFS[15], value: null, result: "skipped", reason: "kubectl top 取不到数" },
+    { ...METRIC_DEFS[13], value: 812.4, result: "pass" },
+    { ...METRIC_DEFS[14], value: null, result: "skipped", reason: "读不到 /proc/<pid>/status 的 VmRSS" },
   ];
 
   it("表格包含编号、指标、实测、阈值、结果，skipped 写明原因", () => {
@@ -112,8 +115,10 @@ describe("AC-2 结果表与机器可读块", () => {
     const lines = table.split("\n");
     expect(lines[0]).toBe("| 编号 | 指标 | 实测 | 阈值 | 结果 |");
     expect(lines[2]).toBe("| A1 | GET /api/health p95 | 9 ms | ≤ 100 ms | pass |");
-    expect(lines[3]).toBe("| C3 | 商品长图 | 2.35 s | ≤ 5 s | pass |");
-    expect(lines[4]).toBe("| D2 | app pod 常驻内存 | — | ≤ 1536 MiB | skipped（kubectl top 取不到数） |");
+    expect(lines[3]).toBe("| B7 | 页面 /tasks/:id 加载 p95 | 812.4 ms | ≤ 1500 ms | pass |");
+    expect(lines[4]).toBe(
+      "| D1 | 应用进程常驻内存 RSS | — | ≤ 1536 MiB | skipped（读不到 /proc/<pid>/status 的 VmRSS） |",
+    );
   });
 
   it("PERF-JSON 去掉注释标记后是单行可解析 JSON", () => {
@@ -129,13 +134,77 @@ describe("AC-2 结果表与机器可读块", () => {
     });
   });
 
-  it("指标清单覆盖 A1–A6、B1–B5、C1–C3、D1、D2 共 16 项", () => {
+  it("指标清单覆盖 A1–A7、B1–B7、D1 共 15 项", () => {
     const ids = METRIC_DEFS.map((def) => def.id);
     expect(ids).toEqual([
-      "A1", "A2", "A3", "A4", "A5", "A6",
-      "B1", "B2", "B3", "B4", "B5",
-      "C1", "C2", "C3",
-      "D1", "D2",
+      "A1", "A2", "A3", "A4", "A5", "A6", "A7",
+      "B1", "B2", "B3", "B4", "B5", "B6", "B7",
+      "D1",
     ]);
+  });
+});
+
+describe("AC-2 appEnvOf 运行环境", () => {
+  it("固定写入 mock 适配器与三个运行参数", () => {
+    expect(
+      appEnvOf({
+        baseEnv: { PATH: "/usr/bin", GENERATION_ADAPTER: "real", AUTH_SECRET: "old", OTHER: "1" },
+        authSecret: "new-secret",
+        databaseUrl: "postgresql://u:p@127.0.0.1:5433/db",
+        uploadDir: "/home/u/.cache/mkacg-perf/run-1",
+      }),
+    ).toEqual({
+      PATH: "/usr/bin",
+      OTHER: "1",
+      GENERATION_ADAPTER: "mock",
+      AUTH_SECRET: "new-secret",
+      DATABASE_URL: "postgresql://u:p@127.0.0.1:5433/db",
+      UPLOAD_DIR: "/home/u/.cache/mkacg-perf/run-1",
+    });
+  });
+
+  it("没有 baseEnv 时只产出四个变量", () => {
+    const env = appEnvOf({
+      authSecret: "s",
+      databaseUrl: "postgresql://u:p@127.0.0.1:5433/db",
+      uploadDir: "/home/u/uploads",
+    });
+    expect(Object.keys(env).sort()).toEqual(["AUTH_SECRET", "DATABASE_URL", "GENERATION_ADAPTER", "UPLOAD_DIR"]);
+    expect(env.GENERATION_ADAPTER).toBe("mock");
+  });
+});
+
+describe("AC-2 isLoopbackBaseUrl 被测地址", () => {
+  it("只接受本机临时端口的 http 地址", () => {
+    expect(isLoopbackBaseUrl("http://127.0.0.1:1234")).toBe(true);
+    expect(isLoopbackBaseUrl("http://127.0.0.1:65535/")).toBe(true);
+  });
+
+  it("拒绝非 http、非 127.0.0.1、没有端口与无法解析的地址", () => {
+    expect(isLoopbackBaseUrl("https://127.0.0.1:1234")).toBe(false);
+    expect(isLoopbackBaseUrl("http://localhost:1234")).toBe(false);
+    expect(isLoopbackBaseUrl("http://example.com:1234")).toBe(false);
+    expect(isLoopbackBaseUrl("http://127.0.0.1")).toBe(false);
+    expect(isLoopbackBaseUrl("http://127.0.0.1:80")).toBe(false);
+    expect(isLoopbackBaseUrl("not a url")).toBe(false);
+    expect(isLoopbackBaseUrl("")).toBe(false);
+  });
+});
+
+describe("AC-2 vmRssMiB 解析 /proc/<pid>/status", () => {
+  const sample = ["Name:\tnext-server", "State:\tS (sleeping)", "PPid:\t1234", "VmRSS:\t  12288 kB", "Threads:\t7"].join(
+    "\n",
+  );
+
+  it("把 VmRSS 的 kB 换算成 MiB", () => {
+    expect(vmRssMiB(sample)).toBe(12);
+    expect(vmRssMiB("VmRSS:\t2048 kB\n")).toBe(2);
+  });
+
+  it("没有 VmRSS 行或不是 VmRSS 时返回 null", () => {
+    expect(vmRssMiB("Name:\tnext-server\n")).toBeNull();
+    expect(vmRssMiB("VmHWM:\t  12288 kB\n")).toBeNull();
+    expect(vmRssMiB(undefined)).toBeNull();
+    expect(vmRssMiB("")).toBeNull();
   });
 });

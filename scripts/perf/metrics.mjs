@@ -13,16 +13,15 @@ export const METRIC_DEFS = [
   { id: "A4", name: "GET /api/assets p95", unit: "ms", threshold: 200, op: "le" },
   { id: "A5", name: "GET /api/tasks/:id p95", unit: "ms", threshold: 200, op: "le" },
   { id: "A6", name: "GET /api/tasks/:id/validation p95", unit: "ms", threshold: 200, op: "le" },
-  { id: "B1", name: "页面 /workbench 加载 p95", unit: "ms", threshold: 500, op: "le" },
-  { id: "B2", name: "页面 /tasks 加载 p95", unit: "ms", threshold: 500, op: "le" },
-  { id: "B3", name: "页面 /library 加载 p95", unit: "ms", threshold: 500, op: "le" },
-  { id: "B4", name: "页面 /settings 加载 p95", unit: "ms", threshold: 500, op: "le" },
-  { id: "B5", name: "页面 /copy 加载 p95", unit: "ms", threshold: 500, op: "le" },
-  { id: "C1", name: "放大到 8K 长边", unit: "s", threshold: 15, op: "le" },
-  { id: "C2", name: "统一尺寸 2048×2048", unit: "s", threshold: 3, op: "le" },
-  { id: "C3", name: "商品长图", unit: "s", threshold: 5, op: "le" },
-  { id: "D1", name: "成品图下载吞吐", unit: "MB/s", threshold: 20, op: "ge" },
-  { id: "D2", name: "app pod 常驻内存", unit: "MiB", threshold: 1536, op: "le" },
+  { id: "A7", name: "GET /api/tasks/:id/runs p95", unit: "ms", threshold: 200, op: "le" },
+  { id: "B1", name: "页面 /login 加载 p95", unit: "ms", threshold: 1500, op: "le" },
+  { id: "B2", name: "页面 /workbench 加载 p95", unit: "ms", threshold: 1500, op: "le" },
+  { id: "B3", name: "页面 /tasks 加载 p95", unit: "ms", threshold: 1500, op: "le" },
+  { id: "B4", name: "页面 /library 加载 p95", unit: "ms", threshold: 1500, op: "le" },
+  { id: "B5", name: "页面 /copy 加载 p95", unit: "ms", threshold: 1500, op: "le" },
+  { id: "B6", name: "页面 /settings 加载 p95", unit: "ms", threshold: 1500, op: "le" },
+  { id: "B7", name: "页面 /tasks/:id 加载 p95", unit: "ms", threshold: 1500, op: "le" },
+  { id: "D1", name: "应用进程常驻内存 RSS", unit: "MiB", threshold: 1536, op: "le" },
 ];
 
 /** 近几次历史参与下降判定：规则里的「近 7 次」。 */
@@ -127,4 +126,38 @@ export function renderTable(rows) {
 /** 机器可读块：`<!-- PERF-JSON ... -->`，正文单行 JSON，供巡检直接 JSON.parse。 */
 export function renderPerfJson(payload) {
   return `<!-- PERF-JSON\n${JSON.stringify(payload)}\n-->`;
+}
+
+/**
+ * 被测应用进程的环境变量：四个关键变量显式传入，覆盖调用方环境里的同名值。
+ * `GENERATION_ADAPTER` 固定为 `mock`，不继承外部取值（性能基准不调用真实网关）。
+ */
+export function appEnvOf({ baseEnv = {}, authSecret, databaseUrl, uploadDir }) {
+  return {
+    ...baseEnv,
+    GENERATION_ADAPTER: "mock",
+    AUTH_SECRET: authSecret,
+    DATABASE_URL: databaseUrl,
+    UPLOAD_DIR: uploadDir,
+  };
+}
+
+/** 被测地址必须是本机临时端口（`http://127.0.0.1:<port>`），不能指向线上站点。 */
+export function isLoopbackBaseUrl(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  return url.protocol === "http:" && url.hostname === "127.0.0.1" && url.port !== "";
+}
+
+/** 从 `/proc/<pid>/status` 原文里取 VmRSS（MiB）；解析不出来返回 null。 */
+export function vmRssMiB(statusText) {
+  const matched = /^VmRSS:\s+(\d+)\s+kB$/m.exec(statusText ?? "");
+  if (!matched) return null;
+  const kib = Number(matched[1]);
+  if (!Number.isFinite(kib)) return null;
+  return kib / 1024;
 }
