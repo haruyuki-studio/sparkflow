@@ -21,6 +21,7 @@ import { resolveCopyClient } from "./generator";
 import { buildCopyMessages, type CopyTaskFacts } from "./prompt";
 import {
   findCopyDocRecord,
+  findCopyJobRecord,
   listCopyDocRecords,
   listCopyJobRecords,
   upsertCopyDocRecord,
@@ -66,6 +67,11 @@ export type CopyDocGeneratedView = Omit<CopyDocEntryView, "doc"> & { doc: CopyDo
 
 export async function getCopyDoc(taskId: string): Promise<CopyDocView | null> {
   return findCopyDocRecord(taskId);
+}
+
+/** 最近一次文案生成的状态：详情页据此写清失败原因（PRD MUST 6）并给「重新生成」入口。 */
+export async function getCopyJob(taskId: string): Promise<CopyJobView | null> {
+  return toJobView((await findCopyJobRecord(taskId)) ?? undefined);
 }
 
 /** 手动编辑（docs/prd/06 MAY）：只有已完成的任务才有配套文案可改。 */

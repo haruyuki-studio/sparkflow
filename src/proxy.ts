@@ -44,5 +44,5 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // 静态资源与图片优化不经过登录判定。
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg).*)"],
 };

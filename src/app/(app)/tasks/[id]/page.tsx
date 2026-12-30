@@ -1,9 +1,10 @@
 import { notFound } from "next/navigation";
 
 import { CopyBlocks } from "@/components/copy/CopyBlocks";
+import { COPY_PAGE_COPY } from "@/components/ui/copy-page-copy";
 import { Panel } from "@/components/ui/Panel";
 import { Pill } from "@/components/ui/Pill";
-import { KIND_TAG_CLASS, PAGE_TITLE_CLASS } from "@/components/ui/styles";
+import { KIND_TAG_CLASS, PAGE_TITLE_CLASS, noticeClass } from "@/components/ui/styles";
 import { statusPillTone } from "@/components/ui/task-detail-labels";
 import { TaskDetailActions } from "@/components/ui/task-detail-actions";
 import { TaskDetailArtifact } from "@/components/ui/task-detail-artifact";
@@ -15,7 +16,7 @@ import { isAppError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 import { logger } from "@/lib/logger";
 import { copyAllText, copyBlocks } from "@/modules/copy/text";
-import { getCopyDoc } from "@/modules/copy/service";
+import { getCopyDoc, getCopyJob } from "@/modules/copy/service";
 import { taskStatusWithRun } from "@/modules/pipeline/progress";
 import { getTaskPrompts, listRuns } from "@/modules/pipeline/service";
 import { readSettingValues } from "@/modules/setting/service";
@@ -47,11 +48,12 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
     throw error;
   }
 
-  const [validation, runs, prompts, copyDoc, settings] = await Promise.all([
+  const [validation, runs, prompts, copyDoc, copyJob, settings] = await Promise.all([
     getValidation(id),
     listRuns(id),
     getTaskPrompts(id),
     getCopyDoc(id),
+    getCopyJob(id),
     readSettingValues(),
   ]);
 
@@ -61,11 +63,13 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
   const shownStatus = taskStatusWithRun(task.status, latestRun?.status ?? null);
   /** 商品长图要几张成品图才成立，所以总数在服务端算好传下去。 */
   const artifactCount = runs.filter((run) => run.artifact !== null).length;
-  /** 设置里「完成后自动生成文案」关掉时，右栏要有手动生成入口（PRD AC-06-6）。 */
+  /** 右栏「完成后自动生成文案」开关的当前值：无文案时决定提示语。 */
   const autoCopy = settings.autoCopy !== false;
   const hasCopy = copyDoc !== null && blocks.length > 0;
-  /** 手动入口只在任务完成之后给：后端 enqueueCopyDoc 同样要求任务已是 done。 */
-  const canGenerateManually = !autoCopy && task.status === "done";
+  /** 文案生成失败时把原因写出来（PRD MUST 6），不再显示「还没有配套文案」。 */
+  const copyFailed = copyJob?.status === "failed";
+  /** 任务完成后还没有文案时都给手动入口（无论自动生成开关）：失败后按钮叫「重新生成」。 */
+  const canGenerateManually = task.status === "done";
   const copyPlaceholder = autoCopy
     ? "还没有配套文案，通过之后按开关自动生成。"
     : "还没有配套文案，任务通过之后才能生成。";
@@ -112,10 +116,20 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
           <Panel title="配套文案" testId="copy-panel">
             {hasCopy ? (
               <CopyBlocks blocks={blocks} allText={copyAllText(copyDoc!)} />
+            ) : copyFailed ? (
+              <div className="space-y-2">
+                <div className={noticeClass("danger")} data-testid="copy-failed">
+                  <p>{copyJob?.message || COPY_PAGE_COPY.failedFallback}</p>
+                  <p className="mt-1 text-footnote">{COPY_PAGE_COPY.failedNextStep}</p>
+                </div>
+                <TaskDetailCopyAction taskId={task.id} label={COPY_PAGE_COPY.regenerate} />
+              </div>
             ) : canGenerateManually ? (
               <div className="space-y-2">
                 <p className="text-body text-ink-secondary">
-                  还没有配套文案，设置里关掉了自动生成，可以现在手动生成一次。
+                  {autoCopy
+                    ? "还没有配套文案，可以点下方按钮生成一次。"
+                    : "还没有配套文案，设置里关掉了自动生成，可以现在手动生成一次。"}
                 </p>
                 <TaskDetailCopyAction taskId={task.id} />
               </div>

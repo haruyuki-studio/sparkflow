@@ -1,11 +1,11 @@
 "use client";
 
 /**
- * 右栏「配套文案」面板的手动生成入口（`docs/prd/06-copy.md` AC-06-6）。
+ * 右栏「配套文案」面板的手动生成入口：手动补齐（PRD AC-06-6）与生成失败后的重新生成（PRD MUST 6）。
  *
- * 只在设置里关掉「完成后自动生成文案」、且这次任务还没有文案时出现：点一下排一次队，
- * 队列由文案 worker 消费，生成完再让服务端把右栏重渲染出来。开关打开时不需要这个按钮，
- * 自动生成走 `approveTask` 里那一个接线点，不在页面上另开一条路径。
+ * 任务还没完成时不出现：后端 `enqueueCopyDoc` 同样要求任务已是 done。点一下排一次队，
+ * 队列由文案 worker 消费，生成完再让服务端把右栏重渲染出来。自动生成走 `approveTask`
+ * 里那一个接线点，不在页面上另开一条路径；`label` 让失败场景把按钮文案换成「重新生成」。
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -18,7 +18,14 @@ import { buttonClass } from "@/components/ui/styles";
 const POLL_INTERVAL_MS = 1500;
 const POLL_LIMIT = 40;
 
-export function TaskDetailCopyAction({ taskId }: { taskId: string }) {
+export function TaskDetailCopyAction({
+  taskId,
+  label = "生成文案",
+}: {
+  taskId: string;
+  /** 按钮文案：默认「生成文案」，生成失败后重试时传「重新生成」。 */
+  label?: string;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -64,7 +71,7 @@ export function TaskDetailCopyAction({ taskId }: { taskId: string }) {
       disabled={busy}
       data-testid="generate-copy"
     >
-      {busy ? "生成中…" : "生成文案"}
+      {busy ? "生成中…" : label}
     </button>
   );
 }

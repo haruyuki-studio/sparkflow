@@ -8,7 +8,7 @@ import { logger } from "@/lib/logger";
 import { okResponse, readJson, route } from "@/lib/http";
 import { removeStorageFile } from "@/lib/storage";
 import { requireUser } from "@/modules/auth/service";
-import { getCopyDoc } from "@/modules/copy/service";
+import { getCopyDoc, getCopyJob } from "@/modules/copy/service";
 import { findArtifactByRunRecord, listRunRecords } from "@/modules/pipeline/repo";
 import { listRuns } from "@/modules/pipeline/service";
 import { updateTaskParamsSchema } from "@/modules/task/schema";
@@ -30,14 +30,15 @@ export const GET = route(async (_request: Request, context: Context) => {
   await requireUser();
   const { id } = await context.params;
 
-  const [task, validation, runs, copy] = await Promise.all([
+  const [task, validation, runs, copy, copyJob] = await Promise.all([
     getTask(id),
     getValidation(id),
     listRuns(id),
     getCopyDoc(id),
+    getCopyJob(id),
   ]);
 
-  return okResponse({ task, validation, run: runs[0] ?? null, copy });
+  return okResponse({ task, validation, run: runs[0] ?? null, copy, copyJob });
 });
 
 /** 继续配置：只改草稿任务的参数与素材槽位，非草稿在服务层按 409 拒绝。 */
