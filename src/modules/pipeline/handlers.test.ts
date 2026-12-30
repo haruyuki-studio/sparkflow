@@ -8,6 +8,7 @@ import type {
   ImageGenerator,
 } from "@/modules/gateway/image-types";
 import {
+  buildStagePrompt,
   createStageHandlers,
   type AssetImage,
   type PipelineAssets,
@@ -458,5 +459,38 @@ describe("四条用途的素材组合校验", () => {
         contextOf({ ...taskOf("white"), assetIds: { motif: "asset-motif" } }, "white"),
       ),
     ).rejects.toThrowError(/还没有选择白底底图/);
+  });
+});
+
+/**
+ * 提示词的内容（F-05，MKACG-1095）。
+ *
+ * 提示词就是执行时交给上游的那一段文字，接口与面板回显的也是它：
+ * 这里断言场景用途那一条说清了什么，以及成品规格行怎么随参数变。
+ */
+describe("四段的提示词内容（F-05）", () => {
+  it("AC-F05-1 生成场景的提示词说清场景风格、承载图案与成品规格", () => {
+    const prompt = buildStagePrompt(taskOf("scene"), stagePlanOf("scene")[1]);
+
+    expect(prompt).toContain("按场景风格生成承载图案的场景图");
+    expect(prompt).toContain("成品规格：");
+    expect(prompt).toContain("场景风格：奶油原木");
+    expect(prompt).toContain("任务：四条用途");
+  });
+
+  it("AC-F05-2 成品规格行随输出尺寸档位与任务参数变化", () => {
+    const scene = stagePlanOf("scene")[1];
+    const promptOf = (overrides: Partial<PipelineTaskSnapshot>) =>
+      buildStagePrompt({ ...taskOf("scene"), ...overrides }, scene);
+
+    // 8K 与 4K 请求上游的是同一档：上游单边上限 4096（`UPSTREAM_MAX_EDGE`），
+    // 成品放大到 8192 发生在落盘之后，提示词只写上游认的像素（本单不改提示词内容）。
+    expect(promptOf({ outputSize: "8K" })).toContain("成品规格：比例 4:3，4096x3072 像素");
+    expect(promptOf({ outputSize: "4K" })).toContain("成品规格：比例 4:3，4096x3072 像素");
+    // 2K 短一半，规格行跟着变。
+    expect(promptOf({ outputSize: "2K" })).toContain("成品规格：比例 4:3，2048x1536 像素");
+    // 比例与材质同样进规格行，并跟着任务的取值变。
+    expect(promptOf({ ratio: "3:4" })).toContain("成品规格：比例 3:4，3072x4096 像素");
+    expect(promptOf({ material: "亚麻" })).toContain("材质质感 亚麻");
   });
 });

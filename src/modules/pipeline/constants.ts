@@ -64,6 +64,17 @@ export const PURPOSE_STAGE_KEYS: Record<TaskPurpose, readonly [StageKey, StageKe
   scene: ["read", "scene", "enlight", "emit"],
 };
 
+/**
+ * 提示词面板固定排在最前的那一段（MKACG-1095）。
+ *
+ * 一条用途交付的提示词主次不同：生成场景交付的就是 `scene` 段那一条，面板先列它再列其余三段。
+ * 主段随用途登记在这里，页面与组件不按用途写分支（AGENTS.md 硬性规则 1）；
+ * 没登记的用途按计划顺序原样排列。
+ */
+export const PROMPT_PRIMARY_STAGE_KEYS: Partial<Record<TaskPurpose, StageKey>> = {
+  scene: "scene",
+};
+
 /** 一段执行的固定段数：界面上的进度始终是 n/4（PRD MUST 5）。 */
 export const STAGE_TOTAL = 4;
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sortByStageOrder, stagePlanOf } from "./plan";
+import { promptPanelOrderOf, sortByStageOrder, stagePlanOf } from "./plan";
 
 /**
  * 按用途展开四段计划（PRD AC-04-1：四段顺序固定、名称逐字一致）。
@@ -74,5 +74,29 @@ describe("sortByStageOrder", () => {
     const rows = [{ key: "unknown" }, { key: "emit" }, { key: "read" }];
 
     expect(sortByStageOrder(rows).map((row) => row.key)).toEqual(["read", "emit", "unknown"]);
+  });
+});
+
+describe("promptPanelOrderOf", () => {
+  it("AC-F05-4 生成场景把 scene 段排在最前，其余仍按计划顺序", () => {
+    const promptOf = ({ key }: { key: string }) => ({ key, prompt: `${key} 的提示词` });
+    const stages = stagePlanOf("scene").map((entry) => promptOf({ key: entry.key }));
+
+    expect(promptPanelOrderOf("scene", stages).map((stage) => stage.key)).toEqual([
+      "scene",
+      "read",
+      "enlight",
+      "emit",
+    ]);
+  });
+
+  it("没登记主段的用途保持计划顺序，内容与数量都不动", () => {
+    const stages = stagePlanOf("compose").map((entry) => ({ key: entry.key }));
+
+    const ordered = promptPanelOrderOf("compose", stages);
+
+    expect(ordered.map((stage) => stage.key)).toEqual(["read", "compose", "selfcheck", "emit"]);
+    // 返回新数组，不就地改调用方给的那一份。
+    expect(ordered).not.toBe(stages);
   });
 });
