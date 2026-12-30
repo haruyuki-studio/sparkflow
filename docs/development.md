@@ -42,9 +42,11 @@ devcontainer exec --workspace-folder . bash
 - schema 按领域拆在 `prisma/schema/*.prisma`；一个模块只改自己的文件。
 - `prisma.config.ts` 指定 schema 目录与迁移目录；`DATABASE_URL` 只从环境变量读。
 - 客户端通过驱动适配器连接（`@prisma/adapter-pg`），实例化集中在 `src/lib/db.ts`。
-- 改 schema 的流程：改文件 → `pnpm db:migrate` 生成迁移 → **迁移 SQL 一起提交** → 本地验证。
-- 迁移必须向前兼容：新版本能读旧数据；删列/改名拆两步发布。
-- 生产升级 = 换镜像重启：容器启动执行 `prisma migrate deploy`，失败即不启动。
+- 改 schema 的流程：改文件 → `pnpm db:migrate` 生成一条新迁移（`prisma/migrations/<时间戳>_<名称>/`）→ **迁移 SQL 一起提交** → 本地验证。
+- **不改已发布的迁移**（包括 `init`）：`prisma migrate deploy` 只应用 `_prisma_migrations` 里没记录过的迁移，
+  改旧迁移文件在已部署库不会重放（MKACG-1110：改 `init` 加列后已部署库仍缺列）。已有迁移的 checksum 也不要动。
+- 迁移必须向前兼容：新版本能读旧数据；扩字段可空或带默认值，删列/改名拆两步发布。
+- 生产升级 = 换镜像重启：容器启动执行 `prisma migrate deploy`，把新增迁移补齐，失败即不启动。
 
 ## 4. 部署
 

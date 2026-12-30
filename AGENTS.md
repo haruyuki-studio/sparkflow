@@ -33,7 +33,9 @@ tests/e2e/          # 端到端验收
    不许写死在组件或路由中。新增一个选项只改一处。
 2. **不改别人的模块**。需要别的模块的数据，调用它的 service；不要直接查它的表。
 3. **schema 变更必须带迁移**。只改 schema 不提交迁移，视为未完成。
-   迁移只有一条 `init`（ADR 0015）：新增结构直接写进这条迁移，不再有「拆两个版本发布」的流程。
+   每次 schema 变更新增一条迁移文件（`prisma/migrations/<时间戳>_<名称>/migration.sql`），不改已发布的迁移（含 `init`）：
+   `prisma migrate deploy` 只应用 `_prisma_migrations` 里没记录过的迁移，改旧迁移在已部署库不会重放（MKACG-1110，ADR 0015 第 3.3 节）。
+   容器启动的 `prisma migrate deploy` 负责把已部署库补齐；迁移必须向前兼容，不再有「拆两个版本发布」的流程。
 4. **密钥永不落地到客户端**。API Key 加密入库，接口只返回掩码；日志统一用 `src/lib/logger.ts`
    （已对 key/token/secret/authorization/cookie 脱敏）。
 5. **功能可用性只经开关判定**。接口用 `requireEnabled(key)`，界面用 `<FeatureGate feature="...">`。

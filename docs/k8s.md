@@ -41,7 +41,8 @@ kubectl -n sparkflow logs deploy/sparkflow --tail=40
 首次访问 `https://sparkflow.mkacg.com` 会被引导到 `/login` 注册第一个账号，之后注册入口自动关闭。
 
 升级与回滚都是换镜像标签再 `kubectl apply -k`：容器启动即 `prisma migrate deploy`，失败则不启动
-（迁移必须向前兼容，见 `docs/development.md` 第 3 节）。
+（迁移必须向前兼容，见 `docs/development.md` 第 3 节）。每次 schema 变更随镜像带一条新迁移文件，
+`prisma migrate deploy` 在已部署库上逐条应用它们；改已发布的迁移（含 `init`）不会生效。
 
 ## 3. 环境变量
 

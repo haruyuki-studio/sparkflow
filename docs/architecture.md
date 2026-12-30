@@ -42,8 +42,9 @@ flowchart LR
 ## 3. 数据层
 
 - Prisma，schema 放在 `prisma/schema/` 下按领域拆分多个 `.prisma` 文件（ADR 0001）。
-- **迁移只有一条 `init`**：`prisma/migrations/` 从零重建（ADR 0015）。新环境一次
-  `prisma migrate deploy` 得到完整结构；没有历史迁移链，也没有「拆两个版本发布」的破坏性变更流程。
+- **重建只有一条 `init`，之后每次 schema 变更新增一条迁移**（ADR 0015）。新环境一次
+  `prisma migrate deploy` 得到完整结构；已部署库靠同一条命令应用新增迁移补齐，不再改 `init`
+  （改已应用的迁移不会重放，MKACG-1110），也没有「拆两个版本发布」的破坏性变更流程。
 - 结构版本由 `/api/health` 返回，用于确认部署与迁移一致。
 - 时间字段一律 `timestamptz`；主键用 `cuid`；外键显式声明删除行为。
 
