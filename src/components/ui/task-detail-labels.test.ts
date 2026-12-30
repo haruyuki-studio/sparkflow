@@ -16,9 +16,10 @@ import {
  * 不看像素：排版与真实点击由 `tests/e2e/task-detail.spec.ts` 覆盖。
  */
 describe("底部动作按状态给出（AC-03-5）", () => {
-  it("草稿只有继续配置与删除", () => {
+  it("草稿给开始执行与继续配置，再加删除（MKACG-1104 AC-1）", () => {
     expect(detailActions({ status: "draft", allPassed: false })).toEqual([
-      { id: "continue", label: "继续配置", variant: "primary" },
+      { id: "start", label: "开始执行", variant: "primary" },
+      { id: "continue", label: "继续配置", variant: "secondary" },
       { id: "delete", label: "删除", variant: "danger" },
     ]);
   });

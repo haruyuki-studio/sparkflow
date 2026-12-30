@@ -4,7 +4,7 @@
  * 任务详情底部的动作条（`docs/prd/03-tasks.md`「底部动作」、`docs/design/workbench.md` §7.4）。
  *
  * 出现哪些按钮由 `detailActions` 按状态算，这里只负责把点击变成一次接口调用：
- * 通过走 `POST /approve`，重做走 `POST /runs`，删除走 `DELETE /api/tasks/[id]`，
+ * 通过走 `POST /approve`，开始执行与重做走 `POST /runs`，删除走 `DELETE /api/tasks/[id]`，
  * 继续配置走 `PATCH /api/tasks/[id]`。状态一律由服务端改，界面不自己写（PRD MUST 5）。
  */
 import { useState } from "react";
@@ -44,16 +44,18 @@ type Panel = "none" | "delete" | "rework" | "params";
 
 export interface TaskDetailActionsProps {
   task: TaskView;
+  /** 显示状态：草稿刚入队时已由最新执行派生为进行中（MKACG-1104），不直接取 `task.status`。 */
+  status: string;
   allPassed: boolean;
 }
 
-export function TaskDetailActions({ task, allPassed }: TaskDetailActionsProps) {
+export function TaskDetailActions({ task, status, allPassed }: TaskDetailActionsProps) {
   const router = useRouter();
   const toast = useToast();
   const [panel, setPanel] = useState<Panel>("none");
   const [busy, setBusy] = useState(false);
 
-  const actions = detailActions({ status: task.status, allPassed });
+  const actions = detailActions({ status, allPassed });
 
   async function run(action: DetailAction["id"]): Promise<void> {
     if (action === "delete" || action === "rework" || action === "continue") {
@@ -63,11 +65,20 @@ export function TaskDetailActions({ task, allPassed }: TaskDetailActionsProps) {
 
     setBusy(true);
     try {
-      await fetchJson(`/api/tasks/${task.id}/approve`, { method: "POST", body: "{}" });
-      toast.show(action === "approve" ? "已通过并完成" : "已仍然通过", { tone: "success" });
+      if (action === "start") {
+        // 开始执行只入队：状态与进度由执行派生，随后 refresh 让成品图面板接着轮询（MKACG-1104）。
+        await fetchJson(`/api/tasks/${task.id}/runs`, { method: "POST", body: "{}" });
+        toast.show("已开始执行", { tone: "success" });
+      } else {
+        await fetchJson(`/api/tasks/${task.id}/approve`, { method: "POST", body: "{}" });
+        toast.show(action === "approve" ? "已通过并完成" : "已仍然通过", { tone: "success" });
+      }
       router.refresh();
     } catch (error) {
-      toast.show(error instanceof Error ? error.message : "操作失败", { tone: "danger" });
+      toast.show(
+        error instanceof Error ? error.message : action === "start" ? "开始执行失败" : "操作失败",
+        { tone: "danger" },
+      );
     } finally {
       setBusy(false);
     }
