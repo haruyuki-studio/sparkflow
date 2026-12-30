@@ -177,6 +177,13 @@ export const REWORK_REQUEST_PREFIX = "按建议重做";
 export const CHECK_REASON_FALLBACK = "自检判定没有给出具体原因，需要看图复查";
 
 /**
+ * 五项自检判定没做成时写进 `run.judge_error` 的错误码，以及界面显示时的开头
+ * （MKACG-1103：判定失败必须看得见，界面显示成「自检判定失败：<原因>」）。
+ */
+export const JUDGE_FAILURE_CODE = "JUDGE_FAILED";
+export const JUDGE_FAILURE_PREFIX = "自检判定失败";
+
+/**
  * 自检的判定要求（PRD「五项自检」段：统一在 `emit` 落盘之后对成品图判定）。
  *
  * 自检不是第四个 Agent 角色，所以这段要求写在模块里，不走 `agent_binding` 的提示词。

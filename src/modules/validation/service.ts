@@ -10,12 +10,19 @@
  * 没有视觉网关时不写 `check_result`：面板按「未判定」显示，绝不伪造通过（AC-05-8）。
  */
 import { AppError } from "@/lib/errors";
+import { failureFrom } from "@/lib/job-failure";
 import { logger } from "@/lib/logger";
 import { listAgentBindingViews } from "@/modules/agent-binding/service";
 import { generateCopyDocIfEnabled } from "@/modules/copy/service";
+import { compressForVision } from "@/modules/gateway/compress";
 import { createVisionClient } from "@/modules/gateway/service";
 import type { VisionAnalyzer } from "@/modules/gateway/vision";
-import { listRuns, startRun, type RunDetail } from "@/modules/pipeline/service";
+import {
+  listRuns,
+  setRunJudgeError,
+  startRun,
+  type RunDetail,
+} from "@/modules/pipeline/service";
 import { readSettingValues } from "@/modules/setting/service";
 import { getTask, setTaskStatus } from "@/modules/task/service";
 import type { TaskPurpose, TaskStatus } from "@/modules/task/schema";
@@ -25,6 +32,7 @@ import {
   buildReviewPrompt,
   buildSelfCheckPrompt,
   checkItemsOf,
+  judgeFailureTextOf,
   judgedItemsOf,
   parseReviews,
   parseSelfCheck,
@@ -34,7 +42,12 @@ import {
   type CheckOutcome,
   type CheckSummary,
 } from "./checks";
-import { CHECK_ITEM_COUNT, REVIEW_MODE_SETTING_KEY, type ReviewSeverity } from "./constants";
+import {
+  CHECK_ITEM_COUNT,
+  JUDGE_FAILURE_CODE,
+  REVIEW_MODE_SETTING_KEY,
+  type ReviewSeverity,
+} from "./constants";
 import { decodePixelGrid } from "./image";
 import {
   findSeamResult,
@@ -88,6 +101,24 @@ export interface JudgeReport {
  * 接缝落差算不出来就整体失败，让调用方知道判定没做成，而不是留个空结论。
  */
 export async function judgeRun(request: JudgeRequest, deps: JudgeDeps = {}): Promise<JudgeReport> {
+  try {
+    const report = await judgeOnce(request, deps);
+    // 判定做成了就把上一次留下的失败原因清掉（同一个执行被重新判定时不留旧原因）。
+    await setRunJudgeError(request.runId, null);
+    return report;
+  } catch (error) {
+    // 判定失败必须看得见（MKACG-1103）：原因写进这次执行的 `judge_error`，再照旧抛给调用方。
+    const failure = failureFrom(error, new Date(), JUDGE_FAILURE_CODE);
+    try {
+      await setRunJudgeError(request.runId, failure);
+    } catch (recordError) {
+      logger.warn("判定失败原因没有写进去", { runId: request.runId, error: recordError });
+    }
+    throw error;
+  }
+}
+
+async function judgeOnce(request: JudgeRequest, deps: JudgeDeps): Promise<JudgeReport> {
   const seam = await judgeSeamOf(request);
 
   const analyzer =
@@ -98,7 +129,9 @@ export async function judgeRun(request: JudgeRequest, deps: JudgeDeps = {}): Pro
     return { checks: 0, reviews: 0, seam: seam !== null };
   }
 
-  const image = dataUrlOf(request.image);
+  // 自检与评审两次调用都送压缩后的 JPEG（长边 ≤1536，MKACG-1103）；
+  // 接缝落差仍在 `judgeSeamOf` 里用原始字节量。
+  const image = await compressForVision(Buffer.from(request.image.bytes));
   const outcomes = await judgeChecksOf(request, seam, analyzer, image);
   await saveCheckResults(request.runId, outcomes);
 
@@ -209,10 +242,6 @@ async function visionPromptOf(): Promise<string> {
   return view?.prompt ?? "";
 }
 
-function dataUrlOf(image: JudgeImage): string {
-  return `data:${image.mimeType};base64,${Buffer.from(image.bytes).toString("base64")}`;
-}
-
 export interface ValidationCheckView {
   readonly key: string;
   readonly name: string;
@@ -256,6 +285,11 @@ export interface ValidationView {
   readonly allPassed: boolean;
   /** 有未通过或未判定项：面板要同时给「按建议重做」与「仍然通过」（AC-05-2）。 */
   readonly needsDecision: boolean;
+  /**
+   * 最近一次执行的五项自检判定失败原因（如「自检判定失败：调用图片理解网关失败：请求超时（120 秒内没有响应）」）；
+   * 判定做成了或没有视觉网关（记为未判定）时为 null（MKACG-1103）。
+   */
+  readonly judgeFailure: string | null;
 }
 
 /** 最近一次执行的五项自检、接缝落差与评审意见（`GET /api/tasks/[id]/validation`）。 */
@@ -313,6 +347,7 @@ export async function getValidation(taskId: string): Promise<ValidationView> {
     message: latest ? reworkMessageOf(latest.attempt, summary) : null,
     allPassed: summary.allPassed,
     needsDecision: !summary.allPassed,
+    judgeFailure: latest ? judgeFailureTextOf(latest.judgeError) : null,
   };
 }
 

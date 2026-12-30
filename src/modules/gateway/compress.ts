@@ -20,10 +20,11 @@ export const JPEG_QUALITY = 85;
 export const REFERENCE_IMAGE_MIME = "image/jpeg";
 
 /**
- * 压缩一张原图并返回 data URL。
+ * 把一张图压成长边不超过 `MAX_SOURCE_EDGE` 的 JPEG data URL。
+ * 出图参考图与视觉判定（五项自检、评审）共用这一个入口，长边与质量只有这一份口径。
  * 按 EXIF 方向先摆正再缩放：手机竖拍的图不先摆正会被当成横图压缩。
  */
-export async function compressForReferenceImage(bytes: Buffer): Promise<string> {
+export async function compressForVision(bytes: Buffer): Promise<string> {
   const compressed = await sharp(bytes)
     .rotate()
     .resize({
@@ -36,6 +37,11 @@ export async function compressForReferenceImage(bytes: Buffer): Promise<string> 
     .toBuffer();
 
   return `data:${REFERENCE_IMAGE_MIME};base64,${compressed.toString("base64")}`;
+}
+
+/** 压缩一张原图并返回 data URL（出图参考图，与视觉判定同一份压缩）。 */
+export async function compressForReferenceImage(bytes: Buffer): Promise<string> {
+  return compressForVision(bytes);
 }
 
 /** 一张图的像素尺寸。 */

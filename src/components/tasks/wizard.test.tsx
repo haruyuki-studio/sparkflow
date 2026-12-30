@@ -44,6 +44,7 @@ function startedRun(): RunDetail {
     startedAt: null,
     finishedAt: null,
     error: null,
+    judgeError: null,
     stages,
     progress: {
       done: 0,
