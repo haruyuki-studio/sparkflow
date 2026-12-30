@@ -40,6 +40,8 @@ model RunStage {
   // pending / running / done / failed。
   status     String    @default("pending")
   log        String?
+  // 这一段交给上游的完整提示词：段开始时由 worker 写入，界面按它回显与复制（MKACG-1095）。
+  prompt     String?
   error      Json?
   startedAt  DateTime? @map("started_at")
   finishedAt DateTime? @map("finished_at")

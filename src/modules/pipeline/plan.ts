@@ -6,6 +6,7 @@
  */
 import { AppError } from "@/lib/errors";
 import {
+  PROMPT_PRIMARY_STAGE_KEYS,
   PURPOSE_STAGE_KEYS,
   PURPOSE_STAGE_LOGS,
   STAGE_KEY_ACTIONS,
@@ -68,6 +69,25 @@ export function sortByStageOrder<T extends { key: string }>(items: T[]): T[] {
 function stageOrderOf(key: string): number {
   const index = STAGE_KEYS.indexOf(key as StageKey);
   return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+}
+
+/**
+ * 提示词面板的显示顺序：这条用途的主段排在最前，其余按计划顺序（MKACG-1095）。
+ *
+ * 主段登记在 `PROMPT_PRIMARY_STAGE_KEYS`，所以这里只做排序，不判断是哪条用途。
+ */
+export function promptPanelOrderOf<T extends { key: string }>(
+  purpose: string,
+  stages: readonly T[],
+): T[] {
+  const primary = PROMPT_PRIMARY_STAGE_KEYS[purpose as keyof typeof PROMPT_PRIMARY_STAGE_KEYS];
+  if (!primary) {
+    return stages.slice();
+  }
+  return [
+    ...stages.filter((stage) => stage.key === primary),
+    ...stages.filter((stage) => stage.key !== primary),
+  ];
 }
 
 export { STAGE_TOTAL };

@@ -155,6 +155,7 @@ CREATE TABLE "run_stage" (
     "name" TEXT NOT NULL,
     "status" TEXT NOT NULL DEFAULT 'pending',
     "log" TEXT,
+    "prompt" TEXT,
     "error" JSONB,
     "started_at" TIMESTAMP(3),
     "finished_at" TIMESTAMP(3),

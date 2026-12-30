@@ -11,6 +11,7 @@ import { resolveStoragePath } from "@/lib/storage";
 import { failureRecord } from "@/lib/job-failure";
 import { getTask } from "@/modules/task/service";
 import { PIPELINE_ERROR_CODES } from "./constants";
+import { buildStagePrompt } from "./handlers";
 import { sortByStageOrder, stagePlanOf } from "./plan";
 import { summarizeProgress, type RunProgress } from "./progress";
 import {
@@ -132,6 +133,49 @@ export async function listRuns(taskId: string): Promise<RunDetail[]> {
   return Promise.all(records.map(withDetail));
 }
 
+/** 一段提示词：段的名称与这一段要交给上游的原文。 */
+export interface PromptStageView {
+  key: string;
+  name: string;
+  prompt: string;
+}
+
+/** 一个任务四段提示词：来源执行可以没有（任务还没跑过）。 */
+export interface TaskPromptsView {
+  /** 提示词取自哪一次执行；没有执行记录时为 null。 */
+  runId: string | null;
+  attempt: number | null;
+  /** 按用途的四段计划排列。 */
+  stages: PromptStageView[];
+}
+
+/**
+ * 读一个任务四段的提示词（MKACG-1095）。
+ *
+ * 有执行记录时回显最新一次执行（attempt 最大）在段开始时落库的那一份，不重算：
+ * 重做之后参数可能变了，历史执行回显的仍是它当时的提示词（AC-F05-4）。
+ * 还没有执行记录时按任务当前参数现算一份给界面看，不落库（AC-F05-5）：
+ * 预览不写任何东西，用户改完参数再跑，执行里记的才是最终那一份。
+ */
+export async function getTaskPrompts(taskId: string): Promise<TaskPromptsView> {
+  const task = await getTask(taskId);
+  const plan = stagePlanOf(task.purpose);
+  const [latest] = await listRunRecords(taskId);
+  const stages = latest ? await listRunStageRecords(latest.id) : [];
+  const prompts = new Map(stages.map((stage) => [stage.key, stage.prompt]));
+
+  return {
+    runId: latest?.id ?? null,
+    attempt: latest?.attempt ?? null,
+    stages: plan.map((entry) => ({
+      key: entry.key,
+      // 名称按计划取：`run_stage.name` 是建行时的快照，两者应当一样，以计划为准更稳。
+      name: entry.name,
+      // 这一段还没开始（执行刚建行、worker 未认领）时按当前参数补上，面板不留空格。
+      prompt: prompts.get(entry.key) ?? buildStagePrompt(task, entry),
+    })),
+  };
+}
 
 /**
  * 开一次执行。

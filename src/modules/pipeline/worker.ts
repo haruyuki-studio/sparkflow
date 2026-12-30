@@ -21,7 +21,13 @@ import {
   STAGE_TIMEOUT_MS,
   type RunStatus,
 } from "./constants";
-import { createStageHandlers, type PipelineState, type StageHandlers, type StageImage } from "./handlers";
+import {
+  buildStagePrompt,
+  createStageHandlers,
+  type PipelineState,
+  type StageHandlers,
+  type StageImage,
+} from "./handlers";
 import { outputPixelsOf } from "./paths";
 import { stagePlanOf } from "./plan";
 import { taskStatusForRun, truncateStageLog } from "./progress";
@@ -135,7 +141,12 @@ export function createPipelineWorker(options: PipelineWorkerOptions): PipelineWo
     const plan = stagePlanOf(claimed.task.purpose);
 
     for (const entry of plan) {
-      await options.store.markStageRunning(claimed.runId, entry.key, now());
+      // 提示词在段开始时就落库：界面回显的是「这一段当时要做什么」，与下面交给上游的
+      // 那一份同源（handlers.ts 的 buildStagePrompt），不在别处再拼一次（MKACG-1095）。
+      await options.store.markStageRunning(claimed.runId, entry.key, {
+        prompt: buildStagePrompt(claimed.task, entry),
+        now: now(),
+      });
 
       try {
         const controller = new AbortController();

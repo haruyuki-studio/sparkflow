@@ -159,6 +159,8 @@ export interface RunStageRecord {
   name: string;
   status: string;
   log: string | null;
+  /** 段开始时写进来的那一份提示词；`null` 表示这一段还没开始。 */
+  prompt: string | null;
   error: unknown;
   startedAt: Date | null;
   finishedAt: Date | null;
@@ -171,6 +173,7 @@ const RUN_STAGE_SELECT = {
   name: true,
   status: true,
   log: true,
+  prompt: true,
   error: true,
   startedAt: true,
   finishedAt: true,
@@ -187,6 +190,8 @@ export async function updateRunStageRecord(
   input: {
     status?: string;
     log?: string | null;
+    /** 只在段开始时写一次。 */
+    prompt?: string | null;
     error?: unknown;
     startedAt?: Date | null;
     finishedAt?: Date | null;
