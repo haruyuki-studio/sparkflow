@@ -25,13 +25,29 @@ const BLOCK_LABELS = {
 } as const;
 const PROMO_WORDS = /限时|先到先得|开抢|今日|仅剩|截单/;
 
+/**
+ * 风险提示的三节：与 `src/modules/gateway/copy.ts` 的 `COPY_RISK_KEYS` 同序。
+ * 一节一行、行首是小标题，和 `copyBlockText` 的拼法一致。
+ */
+const RISK_KEYS = ["main", "detail", "sku"] as const;
+type RiskKey = (typeof RISK_KEYS)[number];
+const RISK_LABELS: Record<RiskKey, string> = {
+  main: "主图风险",
+  detail: "详情图风险",
+  sku: "锁定 SKU 规格图风险",
+};
+
+function riskText(riskNotes: Record<RiskKey, string>): string {
+  return RISK_KEYS.map((key) => `${RISK_LABELS[key]}：${riskNotes[key]}`).join("\n");
+}
+
 interface CopyDocBody {
   taskId: string;
   productNames: string[];
   materialName: string;
   marketingDaily: string;
   marketingPromo: string;
-  riskNote: string;
+  riskNotes: Record<RiskKey, string>;
 }
 
 interface CopyEntryBody {
@@ -189,9 +205,25 @@ test("C20 风险提示写清使用与售卖边界，单块复制成功并给出�
 
     const block = opened.panel.getByTestId("copy-block-riskNote");
     await expect(block).toBeVisible();
+
+    // 三节各占一行、行首是小标题：主图、详情图、锁定 SKU 规格图。
+    for (const key of RISK_KEYS) {
+      const section = block.getByTestId(`copy-block-section-${key}`);
+      await expect(section).toBeVisible();
+      expect(
+        (await section.innerText()).trim(),
+        `风险提示的「${RISK_LABELS[key]}」不能是空节`,
+      ).toBe(`${RISK_LABELS[key]}：${opened.doc.riskNotes[key]}`);
+    }
+
     const text = (await block.getByTestId("copy-block-text-riskNote").innerText()).trim();
-    expect(text.length, "风险提示不能是空块").toBeGreaterThan(0);
-    expect(text).toBe(opened.doc.riskNote);
+    expect(text, "风险提示的原文由三节按行拼成").toBe(riskText(opened.doc.riskNotes));
+    const lines = text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    expect(lines, "风险提示三节各占一行，不多不少").toHaveLength(RISK_KEYS.length);
+
     // 「边界」= 既说清什么可以，也说清什么不可以。
     expect(text, "风险提示要写出不可为的边界").toMatch(/不可|不得|禁止|仅限/);
     expect(text, "风险提示要写出可为的范围").toMatch(/可/);
@@ -231,7 +263,7 @@ test("C21 逐块复制与「复制全部」逐字一致，四段段间恰好一�
     expect(sections[0]).toBe(opened.doc.productNames.join("\n"));
     expect(sections[1]).toBe(opened.doc.materialName);
     expect(sections[2]).toBe(`${opened.doc.marketingDaily}\n${opened.doc.marketingPromo}`);
-    expect(sections[3]).toBe(opened.doc.riskNote);
+    expect(sections[3]).toBe(riskText(opened.doc.riskNotes));
   } finally {
     await dropTasks(page.request, suffix);
   }

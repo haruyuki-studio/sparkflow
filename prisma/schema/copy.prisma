@@ -8,7 +8,10 @@ model CopyDoc {
   materialName   String @map("material_name")
   marketingDaily String @map("marketing_daily")
   marketingPromo String @map("marketing_promo")
-  riskNote       String @map("risk_note")
+  // 风险提示拆成三节：主图、详情图、锁定 SKU 规格图，各一句，逐列落库。
+  riskMain       String @map("risk_main")
+  riskDetail     String @map("risk_detail")
+  riskSku        String @map("risk_sku")
   task           Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
   @@map("copy_doc")

@@ -81,8 +81,8 @@ const RATIO_FACTORS: Record<TaskRatio, readonly [number, number]> = {
 };
 
 /** 上游只接受 32 步进的像素尺寸，单边取值区间与提取链路的尺寸推导一致。 */
-const SIZE_STEP = 32;
-const MIN_EDGE = 512;
+export const SIZE_STEP = 32;
+export const MIN_EDGE = 512;
 /** 请求上游时的单边上限：mock 与真实网关都按这个上限出图。 */
 export const UPSTREAM_MAX_EDGE = 4096;
 /** 成品单边上限：8K 档位的长边，也是上采样之后的最大边长。 */

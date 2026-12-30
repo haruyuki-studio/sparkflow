@@ -96,7 +96,7 @@
 | `check_result` | id、run_id、key、label、passed、reason | 一次执行五条自检项；在 `emit` 落盘之后对成品图判定 |
 | `seam_result` | id、run_id、ratio、threshold、passed、reason | 只有四方连续产出这一条 |
 | `review` | id、run_id、mode、severity、direction、body、created_at | 评审意见；`mode` 表示这一行由谁产出：`auto` = 评审模式自动生成，`manual` = 用户点「仍然通过」时记下的人工结论；`severity` ∈ `high`（高）/ `suggest`（建议）/ `pass`（通过）；`direction` ∈ 明暗 / 图案大小 / 肌理轻重 / 底色冷暖 |
-| `copy_doc` | task_id、product_names、material_name、marketing_daily、marketing_promo、risk_note | 一个任务一份，`product_names` 存两个备选 |
+| `copy_doc` | task_id、product_names、material_name、marketing_daily、marketing_promo、risk_main、risk_detail、risk_sku | 一个任务一份，`product_names` 存两个备选 |
 | `gateway` | id、role、name、protocol、base_url、api_key_cipher、model_id、last_tested_at、last_test_ok、last_test_ms、last_test_reason | `role` ∈ `image` / `vision` / `copy`；密钥只存密文 |
 | `agent_binding` | id、role、gateway_id、prompt、updated_at | `role` ∈ `image_creator` / `vision_reviewer` / `copy` |
 | `setting` | key、value、updated_at | 通用规则七项、功能开关三项、默认参数三项 |

@@ -75,7 +75,9 @@ describe("e2e 前置清库（集成）", () => {
         materialName: "亚麻",
         marketingDaily: "日常文案",
         marketingPromo: "活动文案",
-        riskNote: "风险提示",
+        riskMain: "主图风险",
+        riskDetail: "详情图风险",
+        riskSku: "锁定 SKU 规格图风险",
       },
     });
     await db.copyJob.create({ data: { taskId: task.id } });
