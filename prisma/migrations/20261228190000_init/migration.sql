@@ -143,7 +143,6 @@ CREATE TABLE "run" (
     "started_at" TIMESTAMP(3),
     "finished_at" TIMESTAMP(3),
     "error" JSONB,
-    "judge_error" JSONB,
 
     CONSTRAINT "run_pkey" PRIMARY KEY ("id")
 );
