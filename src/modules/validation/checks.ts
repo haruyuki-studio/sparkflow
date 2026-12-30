@@ -8,6 +8,7 @@ import type { TaskPurpose } from "@/modules/task/schema";
 import {
   CHECK_ITEMS,
   CHECK_REASON_FALLBACK,
+  JUDGE_FAILURE_PREFIX,
   MANUAL_APPROVE_PREFIX,
   REVIEW_DIRECTIONS,
   REVIEW_INSTRUCTION,
@@ -212,6 +213,22 @@ export function buildReworkBody(directions: readonly string[], note = ""): strin
  */
 export function reworkMessageOf(attempt: number, summary: CheckSummary): string | null {
   return attempt > 1 && summary.allPassed ? REWORK_PASSED_MESSAGE : null;
+}
+
+/**
+ * 判定失败原因的可读文案（MKACG-1103）：从 `run.judge_error` 的 `{ code, message, at }`
+ * 里取 message，拼成「自检判定失败：<原因>」；没有可读原因时返回 null。
+ */
+export function judgeFailureTextOf(error: unknown): string | null {
+  const message =
+    typeof error === "string"
+      ? error
+      : error && typeof error === "object" && "message" in error
+        ? (error as { message?: unknown }).message
+        : null;
+  if (typeof message !== "string") return null;
+  const trimmed = message.trim();
+  return trimmed.length > 0 ? `${JUDGE_FAILURE_PREFIX}：${trimmed}` : null;
 }
 
 /** 评审意见展示顺序：高严重度排最前（PRD SHOULD）。 */

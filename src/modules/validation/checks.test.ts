@@ -8,6 +8,7 @@ import {
   checkItemsOf,
   extractJson,
   isPresetDirection,
+  judgeFailureTextOf,
   judgedItemsOf,
   normalizeDirection,
   parseReviews,
@@ -349,5 +350,24 @@ describe("extractJson", () => {
     expect(extractJson("没有 JSON")).toBeNull();
     expect(extractJson("{坏掉的")).toBeNull();
     expect(extractJson("[1,2,3]")).toBeNull();
+  });
+});
+
+describe("AC-2 判定失败原因的可读文案", () => {
+  it("从 { code, message, at } 里取原因并拼上「自检判定失败：」", () => {
+    expect(
+      judgeFailureTextOf({
+        code: "JUDGE_FAILED",
+        message: "调用图片理解网关失败：请求超时（120 秒内没有响应）",
+        at: "2026-12-30T00:00:00.000Z",
+      }),
+    ).toBe("自检判定失败：调用图片理解网关失败：请求超时（120 秒内没有响应）");
+  });
+
+  it("没有失败记录或原因为空时返回 null", () => {
+    expect(judgeFailureTextOf(null)).toBeNull();
+    expect(judgeFailureTextOf(undefined)).toBeNull();
+    expect(judgeFailureTextOf({ code: "JUDGE_FAILED", message: "   " })).toBeNull();
+    expect(judgeFailureTextOf({ code: "JUDGE_FAILED" })).toBeNull();
   });
 });

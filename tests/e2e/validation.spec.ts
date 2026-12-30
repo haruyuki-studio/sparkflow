@@ -5,7 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import pg from "pg";
 import sharp from "sharp";
-import { ensureAccount } from "./support/auth";
+import { ensureAccount, loginInBrowser } from "./support/auth";
 
 /**
  * 校验与评审的端到端验收（MKACG-1074 / PRD AC-05-1 ~ AC-05-8）。
@@ -46,6 +46,7 @@ interface ValidationBody {
   reviews: { severity: string; direction: string | null; body: string; mode: string }[];
   summary: { passed: number; failed: number; undetermined: number; allPassed: boolean };
   message: string | null;
+  judgeFailure: string | null;
   allPassed: boolean;
   needsDecision: boolean;
 }
@@ -63,7 +64,12 @@ async function withDb<T>(run: (client: pg.Client) => Promise<T>): Promise<T> {
 }
 
 /** 夹具：一张图案源图 + 一条四方连续任务（这个用途只要图案源图一格）。 */
-async function seedSeamlessTask(material: string): Promise<string> {
+async function seedSeamlessTask(
+  material: string,
+  options: { outputSize?: string; ratio?: string } = {},
+): Promise<string> {
+  const outputSize = options.outputSize ?? "1024x1024";
+  const ratio = options.ratio ?? "1:1";
   const taskId = randomUUID();
   const assetId = randomUUID();
   const storageKey = `assets/e2e-${assetId}`;
@@ -87,7 +93,7 @@ async function seedSeamlessTask(material: string): Promise<string> {
       `INSERT INTO "task"
          (id, title, purpose, status, ratio, material, output_size, scene_style, unify_light, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())`,
-      [taskId, "四方连续纹样", "seamless", "draft", "1:1", material, "1024x1024", null, true],
+      [taskId, "四方连续纹样", "seamless", "draft", ratio, material, outputSize, null, true],
     );
     await client.query(`INSERT INTO "task_asset" (task_id, role, asset_id) VALUES ($1, $2, $3)`, [
       taskId,
@@ -111,8 +117,9 @@ async function watchRun(
   request: APIRequestContext,
   taskId: string,
   expectedAttempt: number,
+  options: { timeoutMs?: number } = {},
 ): Promise<RunBody> {
-  const deadline = Date.now() + 30_000;
+  const deadline = Date.now() + (options.timeoutMs ?? 30_000);
 
   while (Date.now() < deadline) {
     const run = await latestRun(request, taskId);
@@ -154,9 +161,13 @@ const reviewsOnce = JSON.stringify({
 
 const reviewsPass = JSON.stringify({ reviews: [{ severity: "pass", direction: "", body: "整体可用" }] });
 
+/** 桩脚本的一项：回一段文字结论；或回一个 HTTP 错误，模拟上游不可用。 */
+type StubReply = string | { httpStatus: number };
+
 interface StubVision {
   baseUrl: string;
   calls: string[];
+  images: string[];
   close(): Promise<void>;
 }
 
@@ -164,9 +175,12 @@ interface StubVision {
  * 按调用次序回话的 magpie MCP 桩：`initialize` 照常握手，`tools/call` 依次交出
  * 自检结论、评审意见、第二轮自检结论、第二轮评审意见。
  */
-async function startStubVision(): Promise<StubVision> {
-  const script = [failTwo, reviewsOnce, passAll, reviewsPass];
+async function startStubVision(
+  script: StubReply[] = [failTwo, reviewsOnce, passAll, reviewsPass],
+): Promise<StubVision> {
+  const queue = [...script];
   const calls: string[] = [];
+  const images: string[] = [];
 
   const server: Server = createServer((request, response) => {
     const chunks: Buffer[] = [];
@@ -175,7 +189,7 @@ async function startStubVision(): Promise<StubVision> {
       const payload = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
         id?: number | string;
         method?: string;
-        params?: { name?: string; arguments?: { prompt?: string } };
+        params?: { name?: string; arguments?: { prompt?: string; image?: string } };
       };
 
       response.setHeader("content-type", "application/json");
@@ -197,7 +211,14 @@ async function startStubVision(): Promise<StubVision> {
 
       if (payload.method === "tools/call") {
         calls.push(payload.params?.arguments?.prompt ?? "");
-        const text = script.shift() ?? passAll;
+        images.push(payload.params?.arguments?.image ?? "");
+        const next = queue.shift() ?? passAll;
+        if (typeof next !== "string") {
+          response.statusCode = next.httpStatus;
+          response.end("");
+          return;
+        }
+        const text = next;
         response.end(
           JSON.stringify({
             jsonrpc: "2.0",
@@ -219,6 +240,7 @@ async function startStubVision(): Promise<StubVision> {
   return {
     baseUrl: `http://127.0.0.1:${address.port}`,
     calls,
+    images,
     close: () =>
       new Promise<void>((resolve) => {
         // 应用侧会保持连接，先断开再关，避免收尾挂住。
@@ -427,6 +449,89 @@ test("AC-05-3 仍有未通过项时点「仍然通过」：任务完成并留下
   } finally {
     // 「仍然通过」会在 approve 里排一次文案生成（AC-04-1）；任务和文案都留着的话，
     // 同库顺序跑的 workbench AC-2-1（文案页空态）会读到这条文案而失败。
+    if (planted) await request.delete(`/api/tasks/${planted}`);
+    await stub.close();
+  }
+});
+
+test("AC-3 8K 任务的五项自检在视觉网关下全部判定完成，送审图压到 ≤1536 的 JPEG", async ({
+  request,
+}) => {
+  const stub = await startStubVision([passAll, reviewsPass]);
+  try {
+    expect(
+      (
+        await request.put("/api/gateways/vision", {
+          data: { name: "e2e 视觉理解", baseUrl: stub.baseUrl, apiKey: "e2e-vision-key" },
+        })
+      ).status(),
+      "配置视觉网关",
+    ).toBe(200);
+
+    const taskId = await seedSeamlessTask("亚麻", { outputSize: "8K", ratio: "4:3" });
+    expect((await request.post(`/api/tasks/${taskId}/runs`)).status()).toBe(202);
+    const run = await watchRun(request, taskId, 1, { timeoutMs: 90_000 });
+    expect(run.status).toBe("done");
+    expect(run.artifact, "成品图应当落盘").not.toBeNull();
+
+    // 这一轮确实产出了 8K 成品图。
+    const artifact = await request.get(run.artifact!.url);
+    expect(artifact.status(), "取回成品图").toBe(200);
+    const artifactMeta = await sharp(await artifact.body()).metadata();
+    expect([artifactMeta.width, artifactMeta.height]).toEqual([8192, 6144]);
+
+    const view = await readValidation(request, taskId);
+    expect(view.checks.map((check) => check.passed)).toEqual([true, true, true, true, true]);
+    expect(view.summary).toEqual({ passed: 5, failed: 0, undetermined: 0, allPassed: true });
+    expect(view.judgeFailure).toBeNull();
+
+    // 自检与评审两次调用送的都是压过的 JPEG，长边不超过 1536。
+    expect(stub.calls).toHaveLength(2);
+    expect(stub.images).toHaveLength(2);
+    for (const image of stub.images) {
+      expect(image.startsWith("data:image/jpeg;base64,")).toBe(true);
+      const meta = await sharp(Buffer.from(image.slice(image.indexOf(",") + 1), "base64")).metadata();
+      expect(meta.format).toBe("jpeg");
+      expect(Math.max(meta.width ?? 0, meta.height ?? 0)).toBeLessThanOrEqual(1536);
+      expect([meta.width, meta.height]).toEqual([1536, 1152]);
+    }
+  } finally {
+    await stub.close();
+  }
+});
+
+test("AC-3 判定失败时任务详情显示失败原因，不再只有「未判定」", async ({ page, request }) => {
+  const stub = await startStubVision([{ httpStatus: 502 }]);
+  let planted: string | null = null;
+  try {
+    expect(
+      (
+        await request.put("/api/gateways/vision", {
+          data: { name: "e2e 视觉理解", baseUrl: stub.baseUrl, apiKey: "e2e-vision-key" },
+        })
+      ).status(),
+      "配置视觉网关",
+    ).toBe(200);
+
+    const taskId = await seedSeamlessTask("亚麻");
+    planted = taskId;
+    expect((await request.post(`/api/tasks/${taskId}/runs`)).status()).toBe(202);
+    const run = await watchRun(request, taskId, 1);
+    expect(run.status, "判定失败不改执行结果").toBe("done");
+
+    const failure = "自检判定失败：图片理解网关暂时不可用，请稍后重试";
+    const view = await readValidation(request, taskId);
+    expect(view.judgeFailure).toBe(failure);
+    // 判定在自检这一步就断了：五项都没落库，全是未判定；接缝落差照算照存。
+    expect(view.checks.every((check) => check.passed === null)).toBe(true);
+    expect(view.seam).toMatchObject({ passed: true, threshold: 1.3 });
+
+    await loginInBrowser(page);
+    await page.goto(`/tasks/${taskId}`);
+    await expect(page.getByTestId("checks-panel")).toBeVisible();
+    await expect(page.getByTestId("judge-failure")).toHaveText(failure);
+    await expect(page.getByTestId("check-state-texture-even")).toHaveText("未判定");
+  } finally {
     if (planted) await request.delete(`/api/tasks/${planted}`);
     await stub.close();
   }

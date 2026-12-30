@@ -22,6 +22,8 @@ export interface RunRecord {
   startedAt: Date | null;
   finishedAt: Date | null;
   error: unknown;
+  /** 五项自检判定没做成时的失败记录；`null` 表示判定做成了或还没判定。 */
+  judgeError: unknown;
 }
 
 const RUN_SELECT = {
@@ -32,6 +34,7 @@ const RUN_SELECT = {
   startedAt: true,
   finishedAt: true,
   error: true,
+  judgeError: true,
 } as const;
 
 export async function listRunRecords(taskId: string): Promise<RunRecord[]> {
@@ -98,6 +101,19 @@ export async function finishRunRecord(
   const result = await getDb().run.updateMany({
     where: { id, status: { in: ["pending", "running"] } },
     data: { status: input.status, error: toJson(input.error), finishedAt: input.now },
+  });
+  return result.count;
+}
+
+/**
+ * 写这一次执行的判定失败原因（MKACG-1103）：执行本身仍按 done 落盘，
+ * 判定失败只挂在 `judge_error` 上，界面拿它解释「为什么五项都未判定」。
+ * 判定做成了就写 null 把旧原因清掉。
+ */
+export async function updateRunJudgeErrorRecord(id: string, error: unknown): Promise<number> {
+  const result = await getDb().run.updateMany({
+    where: { id },
+    data: { judgeError: toJson(error) },
   });
   return result.count;
 }

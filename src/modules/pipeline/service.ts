@@ -22,6 +22,7 @@ import {
   listRunRecords,
   listRunStageRecords,
   nextAttemptOf,
+  updateRunJudgeErrorRecord,
   type ArtifactRecord,
   type RunRecord,
   type RunStageRecord,
@@ -47,6 +48,8 @@ export interface RunView {
   startedAt: string | null;
   finishedAt: string | null;
   error: unknown;
+  /** 五项自检判定没做成时的失败记录（`{ code, message, at }`），没失败或还没判定为 null。 */
+  judgeError: unknown;
 }
 
 export interface RunStageView {
@@ -85,6 +88,7 @@ export function toRunView(record: RunRecord): RunView {
     startedAt: record.startedAt?.toISOString() ?? null,
     finishedAt: record.finishedAt?.toISOString() ?? null,
     error: record.error,
+    judgeError: record.judgeError,
   };
 }
 
@@ -131,6 +135,14 @@ async function withDetail(record: RunRecord): Promise<RunDetail> {
 export async function listRuns(taskId: string): Promise<RunDetail[]> {
   const records = await listRunRecords(taskId);
   return Promise.all(records.map(withDetail));
+}
+
+/**
+ * 记下一次执行的判定失败原因（MKACG-1103）：校验模块判定失败时调用，
+ * 失败记录 `{ code, message, at }` 挂在 run 上；判定做成后写 null 清掉旧原因。
+ */
+export async function setRunJudgeError(runId: string, error: unknown): Promise<number> {
+  return updateRunJudgeErrorRecord(runId, error);
 }
 
 /** 一段提示词：段的名称与这一段要交给上游的原文。 */

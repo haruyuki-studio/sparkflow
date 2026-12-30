@@ -23,7 +23,7 @@ export interface TaskDetailChecksProps {
 }
 
 export function TaskDetailChecks({ validation }: TaskDetailChecksProps) {
-  const { checks, reviews, summary, message, run } = validation;
+  const { checks, reviews, summary, message, run, judgeFailure } = validation;
 
   return (
     <Panel
@@ -60,6 +60,12 @@ export function TaskDetailChecks({ validation }: TaskDetailChecksProps) {
               );
             })}
           </ul>
+
+          {judgeFailure ? (
+            <p className={noticeClass("warning")} data-testid="judge-failure">
+              {judgeFailure}
+            </p>
+          ) : null}
 
           {message ? <p className={noticeClass("positive")}>{message}</p> : null}
 
