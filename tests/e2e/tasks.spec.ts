@@ -16,6 +16,9 @@ import { loginInBrowser } from "./support/auth";
  * 3. 品类与承载物（MKACG-1096 AC-F06-4、AC-F06-5）：向导第 2 步能选「餐桌垫」「书桌」，
  *    建出来的任务在详情页参数面板上读回同样的值；白底处理没有承载物这一行。
  *
+ * 4. 批量提交建出的草稿任务有「开始执行」入口（MKACG-1104 AC-2）：从列表进第一张草稿卡的
+ *    详情点「开始执行」，不跳转、不改地址，任务由执行派生跑到待校验。
+ *
  * 素材用真实字节走上传接口（`POST /api/assets`，素材库节点提供）：任务卡的缩略图要真的
  * 能取到图，往库里插一行没有文件的行会让这条链路看起来通、实际全是空框。
  * 截图落在 `test-results/shots/` 作为验收证据（任务列表、向导第 1 步、第 2 步、第 3 步）。
@@ -523,6 +526,60 @@ test("AC-F04-5 批量提交后列表页提示已建三个任务，换筛选后�
     await page.getByRole("link", { name: "全部" }).click();
     await expect(page).toHaveURL(/\/tasks$/);
     await expect(notice).toHaveCount(0);
+  } finally {
+    await dropData(page.request, suffix, uploaded);
+  }
+});
+
+test("AC-1104-2 批量提交建草稿后，从列表进详情点「开始执行」就能跑起来", async ({ page }) => {
+  const suffix = `AC1104-2-${Date.now()}`;
+  const uploaded: UploadedAsset[] = [];
+
+  try {
+    const motifs = [
+      await uploadAsset(page.request, `${suffix}-a`, "motif"),
+      await uploadAsset(page.request, `${suffix}-b`, "motif"),
+    ];
+    uploaded.push(...motifs);
+
+    await page.goto("/tasks/new");
+    await choosePurpose(page, "生成场景");
+    for (const motif of motifs) await pickAsset(page, motif.name);
+    await page.getByTestId("wizard-next").click();
+    await page.getByTestId("wizard-submit").click();
+
+    // 批量提交落回列表：两条任务都是草稿，没有自动开跑。
+    await expect(page).toHaveURL(/\/tasks\?created=2$/);
+    await expect(page.getByTestId("tasks-created-notice")).toHaveText("已建 2 个任务");
+    const cards = page.getByRole("listitem").filter({ hasText: suffix });
+    await expect(cards).toHaveCount(2);
+
+    // 点第一张草稿卡的「查看」进详情，再点「开始执行」。
+    const firstCard = cards.first();
+    const firstTitle = (await firstCard.locator("p").first().innerText()).trim();
+    await firstCard.getByRole("link", { name: "查看" }).click();
+    await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]{36}$/);
+    const taskId = page.url().split("/").pop()!;
+    await expect(page.getByTestId("task-title")).toHaveText(firstTitle);
+    expect(await countRuns(page.request, taskId), "批量建出的草稿还没执行过").toBe(0);
+
+    const start = page.getByTestId("detail-action-start");
+    await expect(start).toBeVisible();
+    await start.click();
+    await expect(page.getByTestId("toast").filter({ hasText: "已开始执行" })).toBeVisible();
+    // 不跳转、不改地址：点完就留在详情页看进度。
+    await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}$`));
+
+    // 执行真在 worker 里跑起来：轮询到落定，页面自己刷新出待校验的动作。
+    await expect
+      .poll(() => countRuns(page.request, taskId), { message: "开始执行应入队一条执行" })
+      .toBeGreaterThan(0);
+    const settled = await waitSettled(page.request, taskId);
+    expect(["review", "done"], "执行落定后任务不再停在草稿").toContain(settled);
+    await expect(page.getByTestId("detail-action-start")).toHaveCount(0, { timeout: 30_000 });
+    await expect(
+      page.getByTestId("detail-action-rework").or(page.getByTestId("detail-action-approve")),
+    ).toBeVisible({ timeout: 30_000 });
   } finally {
     await dropData(page.request, suffix, uploaded);
   }

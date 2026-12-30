@@ -27,7 +27,13 @@ export function statusPillTone(status: string): PillTone {
   }
 }
 
-export type DetailActionId = "continue" | "approve" | "rework" | "manual-approve" | "delete";
+export type DetailActionId =
+  | "start"
+  | "continue"
+  | "approve"
+  | "rework"
+  | "manual-approve"
+  | "delete";
 
 export type DetailActionVariant = "primary" | "secondary" | "danger";
 
@@ -46,7 +52,8 @@ export interface DetailActionInput {
 /**
  * 底部动作：只出现当前状态下真正有效的动作，不做灰态堆叠（PRD SHOULD）。
  *
- * - 草稿 →「继续配置」：回向导改参数与槽位（PATCH，`docs/prd/03-tasks.md` 接口表）；
+ * - 草稿 →「开始执行」（主）：`POST /api/tasks/[id]/runs` 开跑，状态由执行派生（MKACG-1104）；
+ * - 草稿 →「继续配置」：改参数与槽位（PATCH，`docs/prd/03-tasks.md` 接口表），保存后还能开始执行；
  * - 待校验且五项全通过 →「通过并完成」；
  * - 待校验且有未通过或未判定 →「按建议重做」（主）+「仍然通过」；
  * - 任何状态都有「删除」。
@@ -58,7 +65,8 @@ export function detailActions({ status, allPassed }: DetailActionInput): DetailA
   const actions: DetailAction[] = [];
 
   if (status === "draft") {
-    actions.push({ id: "continue", label: "继续配置", variant: "primary" });
+    actions.push({ id: "start", label: "开始执行", variant: "primary" });
+    actions.push({ id: "continue", label: "继续配置", variant: "secondary" });
   }
 
   if (status === "review") {

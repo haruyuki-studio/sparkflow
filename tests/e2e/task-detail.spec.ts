@@ -11,7 +11,8 @@ import { ensureAccount, loginInBrowser } from "./support/auth";
  *
  * 本文件锁四件事：
  * 1. 从任务列表点「查看」进详情，页头、成品图、素材与参数、底部动作都在；
- *    草稿任务的动作只有「继续配置」与「删除」，继续配置能改参数（PATCH 生效）。
+ *    草稿任务的动作是「开始执行」「继续配置」与「删除」，继续配置能改参数（PATCH 生效），
+ *    保存后仍能点「开始执行」在详情页就地开跑，开跑后立刻切成进行中、动作条不再留开始执行（MKACG-1104）。
  * 2. 执行跑完且五项自检未全通过时任务停在待校验，底部给「仍然通过」与「按建议重做」；
  *    点「仍然通过」后任务变已完成，成品图与配套文案都还在（AC-03-5）。
  * 3. 四方连续详情页的接缝落差条与自检接口给的结论逐字一致（AC-2）。
@@ -246,18 +247,22 @@ test.describe("任务详情", () => {
     await ensureAccount(request);
   });
 
-  test("AC-05-8 草稿任务只能继续配置：改完参数右栏跟着变", async ({ page, request }) => {
+  test("AC-05-8 AC-1104-3 草稿继续配置改完参数后仍能开始执行：留在详情页跑到待校验", async ({
+    page,
+    request,
+  }) => {
     await loginInBrowser(page);
     const created = await createSeamlessTask(request, "draft", "TPU");
     try {
       await openDetailFromList(page, created.task.id, created.task.title);
 
-      // 草稿只有「继续配置」与「删除」，没有通过类动作。
+      // 草稿给「开始执行」（主）+「继续配置」+「删除」，没有通过类动作。
+      await expect(page.getByTestId("detail-action-start")).toBeVisible();
       await expect(page.getByTestId("detail-action-continue")).toBeVisible();
       await expect(page.getByTestId("detail-action-delete")).toBeVisible();
       await expect(page.getByTestId("detail-action-approve")).toHaveCount(0);
       await expect(page.getByTestId("detail-action-manual-approve")).toHaveCount(0);
-      await expect(page.getByTestId("detail-actions").getByRole("button")).toHaveCount(2);
+      await expect(page.getByTestId("detail-actions").getByRole("button")).toHaveCount(3);
 
       // 还没执行：没有接缝结论，按「未判定」写，不伪造通过（AC-05-8）。
       await expect(page.getByTestId("seam-note")).toHaveText("原始输出接缝落差未判定");
@@ -267,10 +272,35 @@ test.describe("任务详情", () => {
       await page.getByTestId("detail-action-continue").click();
       await page.getByLabel("材质质感").selectOption("棉麻");
       await page.getByTestId("params-submit").click();
-      await expect(page.getByTestId("toast")).toContainText("参数已更新");
+      await expect(page.getByTestId("toast").filter({ hasText: "参数已更新" })).toBeVisible();
 
       // 右栏参数跟着新值走，接口里也确实落了库。
       await expect(page.getByTestId("param-panel")).toContainText("棉麻");
+      expect((await readTask(request, created.task.id)).task.material).toBe("棉麻");
+
+      // 继续配置保存完不吞掉开始执行：任务仍是草稿，主按钮还在（MKACG-1104 AC-3）。
+      expect((await readTask(request, created.task.id)).task.status).toBe("draft");
+      await expect(page.getByTestId("detail-action-start")).toBeVisible();
+
+      await page.getByTestId("detail-action-start").click();
+      await expect(page.getByTestId("toast").filter({ hasText: "已开始执行" })).toBeVisible();
+      // 不跳转：点完就留在详情页，进度由页面自己接上。
+      await expect(page).toHaveURL(new RegExp(`/tasks/${created.task.id}$`));
+
+      // 开跑就切进行中：worker 认领前显示状态也已由最新执行派生，动作条不留「开始执行」与
+      // 「继续配置」，免得再次发起把在跑的执行顶掉、或改参数撞上 409（MKACG-1104）。
+      await expect(page.getByTestId("task-status")).toHaveText("进行中");
+      await expect(page.getByTestId("detail-action-start")).toHaveCount(0);
+      await expect(page.getByTestId("detail-action-continue")).toHaveCount(0);
+
+      // 执行真在 worker 里跑：接口轮询到落定，页面自己刷新出待校验的动作。
+      await expect
+        .poll(async () => (await readTask(request, created.task.id)).task.status, { timeout: 60_000 })
+        .toBe("review");
+      expect((await latestRun(request, created.task.id)).status).toBe("done");
+      await expect(page.getByTestId("detail-action-rework")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("detail-action-start")).toHaveCount(0);
+      // 开始执行不改参数：材质还是刚才保存的棉麻。
       expect((await readTask(request, created.task.id)).task.material).toBe("棉麻");
     } finally {
       await dropTask(request, created);

@@ -96,3 +96,25 @@ export function taskStatusForRun(status: RunStatus): TaskStatus {
   }
   return "running";
 }
+
+/** 执行是否还在跑：排队与执行中都算，落定或没有执行不算。 */
+export function isActiveRunStatus(status: string | null): status is "pending" | "running" {
+  return status === "pending" || status === "running";
+}
+
+/**
+ * 详情页显示的任务状态（MKACG-1104）。
+ *
+ * 草稿任务刚被「开始执行」入队、worker 还没认领时，库里 `task.status` 还是 `draft`，
+ * 而状态已经由最新一次执行派生为进行中（PRD MUST 5）。这里按最新执行的活跃态补上这一档，
+ * 让徽章显示进行中、动作条不再留「开始执行」，避免在跑的执行被再次发起顶掉。
+ */
+export function taskStatusWithRun(
+  taskStatus: string,
+  latestRunStatus: string | null,
+): string {
+  if (taskStatus !== "draft" || !isActiveRunStatus(latestRunStatus)) {
+    return taskStatus;
+  }
+  return taskStatusForRun(latestRunStatus);
+}

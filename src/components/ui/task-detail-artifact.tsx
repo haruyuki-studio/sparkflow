@@ -16,6 +16,7 @@ import { failureMessageOf } from "@/components/ui/failure-message";
 import { INPUT_CLASS, buttonClass, chipClass, noticeClass } from "@/components/ui/styles";
 import { aspectRatioOf, seamNoteOf } from "@/components/ui/task-detail-labels";
 import { MIN_EDGE, OUTPUT_MAX_EDGE, SIZE_STEP } from "@/modules/pipeline/paths";
+import { isActiveRunStatus } from "@/modules/pipeline/progress";
 import { POST_NEEDS_ARTIFACT_MESSAGE, isPostEdgeOf } from "@/modules/pipeline/post";
 import type { RunDetail } from "@/modules/pipeline/service";
 import type { ValidationSeamView } from "@/modules/validation/service";
@@ -25,10 +26,6 @@ const PREVIEW_WIDTH = 960;
 const POLL_INTERVAL_MS = 1000;
 /** 「统一尺寸」输入框的初始画布：与 2K 档位同宽的方形，界面上再按需改。 */
 const DEFAULT_FIT_EDGE = 2048;
-
-function isActive(status: string): boolean {
-  return status === "pending" || status === "running";
-}
 
 /**
  * 后处理的下载控件：能点就是带 `download` 的链接，不能点就是真的禁用按钮。
@@ -94,7 +91,7 @@ export function TaskDetailArtifact({
   const [fitWidth, setFitWidth] = useState(`${DEFAULT_FIT_EDGE}`);
   const [fitHeight, setFitHeight] = useState(`${DEFAULT_FIT_EDGE}`);
 
-  const active = run ? isActive(run.status) : false;
+  const active = isActiveRunStatus(run?.status ?? null);
 
   useEffect(() => {
     if (!active) return;
@@ -108,7 +105,7 @@ export function TaskDetailArtifact({
         if (stopped) return;
         const latest = data.runs[0] ?? null;
         setRun(latest);
-        if (latest && isActive(latest.status)) {
+        if (latest && isActiveRunStatus(latest.status)) {
           timer = setTimeout(() => void poll(), POLL_INTERVAL_MS);
           return;
         }

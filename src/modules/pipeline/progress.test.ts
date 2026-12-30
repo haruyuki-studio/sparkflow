@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  isActiveRunStatus,
   nextStageIndex,
   summarizeProgress,
   taskStatusForRun,
+  taskStatusWithRun,
   truncateStageLog,
   type StageProgressInput,
 } from "./progress";
@@ -113,5 +115,34 @@ describe("taskStatusForRun", () => {
   it("还在排队或执行中时任务是 running", () => {
     expect(taskStatusForRun("pending")).toBe("running");
     expect(taskStatusForRun("running")).toBe("running");
+  });
+});
+
+describe("isActiveRunStatus", () => {
+  it("排队与执行中算活跃，落定与没有执行都不算", () => {
+    expect(isActiveRunStatus("pending")).toBe(true);
+    expect(isActiveRunStatus("running")).toBe(true);
+    expect(isActiveRunStatus("done")).toBe(false);
+    expect(isActiveRunStatus("failed")).toBe(false);
+    expect(isActiveRunStatus(null)).toBe(false);
+  });
+});
+
+describe("taskStatusWithRun（MKACG-1104）", () => {
+  it("草稿刚入队、worker 还没认领时，显示状态已由最新执行派生为进行中", () => {
+    expect(taskStatusWithRun("draft", "pending")).toBe("running");
+    expect(taskStatusWithRun("draft", "running")).toBe("running");
+  });
+
+  it("没有执行或最新执行已落定时，草稿仍是草稿", () => {
+    expect(taskStatusWithRun("draft", null)).toBe("draft");
+    expect(taskStatusWithRun("draft", "done")).toBe("draft");
+    expect(taskStatusWithRun("draft", "failed")).toBe("draft");
+  });
+
+  it("非草稿状态原样返回，不按执行重算", () => {
+    expect(taskStatusWithRun("review", "pending")).toBe("review");
+    expect(taskStatusWithRun("done", null)).toBe("done");
+    expect(taskStatusWithRun("failed", "failed")).toBe("failed");
   });
 });
