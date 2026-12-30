@@ -99,13 +99,25 @@ export interface StageHandlerDeps {
 }
 
 /**
+ * 拼提示词要用到的事实：标题、用途与任务上固化的参数。
+ *
+ * 任务快照（worker 认领执行时读出来的）与任务读模型（详情页与提示词接口）都有这些字段，
+ * 提示词不读素材 id，所以不要求整个 `PipelineTaskSnapshot`：两种来源共用同一份拼法，
+ * 界面回显的就是执行时发给上游的那一份（MKACG-1095）。
+ */
+export type PromptFacts = Omit<PipelineTaskSnapshot, "id" | "assetIds" | "unifyLight"> & {
+  /** 任务读模型里这一列可能没填过，按「不统一光影」处理。 */
+  unifyLight: boolean | null;
+};
+
+/**
  * 一段的提示词：段要做什么 + 这条用途的加工要求与成品规格 + 这次用到的素材。
  *
  * 加工要求来自 `paths.ts` 的模板，规格来自任务上固化的参数（AC-03-4）：
  * 直接读任务上的值，不去查设置页或当前默认值——同一任务重做时输入保持一致。
  */
-export function buildStagePrompt(task: PipelineTaskSnapshot, stage: StagePlanEntry): string {
-  const params = promptParamsOf(task);
+export function buildStagePrompt(task: PromptFacts, stage: StagePlanEntry): string {
+  const params = promptParamsOf({ ...task, unifyLight: task.unifyLight ?? false });
   const purposeLabel = TASK_PURPOSE_LABELS[task.purpose as TaskPurpose] ?? task.purpose;
   const lines = [
     stage.action,

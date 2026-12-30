@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { StageError } from "@/lib/job-failure";
 import { PIPELINE_ERROR_CODES, STAGE_KEY_LABELS, STAGE_KEYS, type StageKey } from "./constants";
-import type { StageHandler, StageHandlers, StageImage } from "./handlers";
+import { buildStagePrompt, type StageHandler, type StageHandlers, type StageImage } from "./handlers";
+import { stagePlanOf } from "./plan";
 import { createPipelineWorker, type JudgeHookInput } from "./worker";
 import type { ArtifactInput, ClaimedRun, PipelineStore, PipelineTaskSnapshot } from "./store";
 
@@ -34,6 +35,8 @@ interface MemoryStage {
   status: string;
   log: string | null;
   error: unknown;
+  /** 段开始时写进来的提示词（MKACG-1095）。 */
+  prompt: string | null;
 }
 
 interface MemoryRun {
@@ -59,9 +62,12 @@ function createMemoryStore(run: MemoryRun) {
       calls.push("claim");
       return { runId: next.runId, taskId: next.taskId, attempt: next.attempt, task: TASK };
     },
-    async markStageRunning(_runId, key) {
+    async markStageRunning(_runId, key, input) {
       const stage = run.stages.find((item) => item.key === key);
-      if (stage) stage.status = "running";
+      if (stage) {
+        stage.status = "running";
+        stage.prompt = input.prompt;
+      }
       calls.push(`running:${key}`);
       return stage ? 1 : 0;
     },
@@ -114,6 +120,7 @@ function memoryRun(): MemoryRun {
       status: "pending",
       log: null,
       error: null,
+      prompt: null,
     })),
   };
 }
@@ -194,6 +201,59 @@ describe("createPipelineWorker", () => {
     expect(memory.taskStatuses).toEqual(["running", "review"]);
     expect(memory.artifacts).toHaveLength(1);
     expect(memory.artifacts[0].storageKey).toBe("artifacts/run-1/attempt-1.png");
+  });
+
+  it("AC-F05-3 四段的提示词在段开始时落库，与 buildStagePrompt 的结果一致", async () => {
+    const run = memoryRun();
+    const memory = createMemoryStore(run);
+    const base = happyHandlers();
+    /** 处理器被叫到时，这一段的提示词应当已经在库里：先写提示词，再跑这一段。 */
+    let promptWhileRunning: string | null = null;
+    const worker = createPipelineWorker({
+      store: memory.store,
+      handlers: {
+        ...base,
+        compose: async (context) => {
+          promptWhileRunning = run.stages[1].prompt;
+          return { log: `${context.stage.name}完成`, image: PNG };
+        },
+      },
+      writeArtifact,
+      judge: noJudge,
+    });
+
+    await worker.runOnce();
+
+    const plan = stagePlanOf(TASK.purpose);
+    expect(run.stages.map((stage) => stage.prompt)).toEqual(
+      plan.map((entry) => buildStagePrompt(TASK, entry)),
+    );
+    expect(promptWhileRunning).toBe(buildStagePrompt(TASK, plan[1]));
+    // 四段都跑完了，四段都留下了提示词，没有一段是空的。
+    expect(run.stages.every((stage) => (stage.prompt ?? "").length > 0)).toBe(true);
+  });
+
+  it("AC-F05-3 失败段之后的阶段没有开始，提示词留空", async () => {
+    const run = memoryRun();
+    const memory = createMemoryStore(run);
+    const worker = createPipelineWorker({
+      store: memory.store,
+      handlers: stageHandlers({
+        read: async () => ({ log: "已读取素材" }),
+        compose: async () => {
+          throw new Error("上游拒绝了这次生成");
+        },
+      }),
+      writeArtifact,
+      judge: noJudge,
+    });
+
+    await worker.runOnce();
+
+    // 失败的这一段提示词在，因为它开始时已经写进去了；后面的段没开始，提示词仍是空的。
+    expect(run.stages[1].prompt).toBe(buildStagePrompt(TASK, stagePlanOf(TASK.purpose)[1]));
+    expect(run.stages[2].prompt).toBeNull();
+    expect(run.stages[3].prompt).toBeNull();
   });
 
   it("AC-04-2 第 2 段失败后第 3、4 段仍是等待，任务进 failed", async () => {

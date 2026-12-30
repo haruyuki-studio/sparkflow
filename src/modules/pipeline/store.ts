@@ -55,8 +55,12 @@ export interface ArtifactInput {
 export interface PipelineStore {
   /** 认领下一条待执行：改判成 running 并按计划返回四段。没有可跑的执行返回 null。 */
   claimNextRun(now: Date): Promise<ClaimedRun | null>;
-  /** 一段开始跑：状态改 running 并记开始时间。 */
-  markStageRunning(runId: string, key: string, now: Date): Promise<number>;
+  /**
+   * 一段开始跑：状态改 running、记开始时间，并把这一段交给上游的提示词一起落库。
+   *
+   * 提示词由 worker 在开始时算好传进来：接口与测试拿到的就是当时真正发给上游的那一份。
+   */
+  markStageRunning(runId: string, key: string, input: { prompt: string; now: Date }): Promise<number>;
   /** 一段结束：写状态、一行日志与失败原因。 */
   finishStage(
     runId: string,
@@ -112,8 +116,12 @@ export const pipelineStore: PipelineStore = {
     };
   },
 
-  async markStageRunning(runId, key, now) {
-    return updateRunStageRecord(runId, key, { status: "running", startedAt: now });
+  async markStageRunning(runId, key, input) {
+    return updateRunStageRecord(runId, key, {
+      status: "running",
+      prompt: input.prompt,
+      startedAt: input.now,
+    });
   },
 
   async finishStage(runId, key, input) {

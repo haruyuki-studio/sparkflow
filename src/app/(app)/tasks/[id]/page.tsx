@@ -9,13 +9,14 @@ import { TaskDetailActions } from "@/components/ui/task-detail-actions";
 import { TaskDetailArtifact } from "@/components/ui/task-detail-artifact";
 import { TaskDetailChecks } from "@/components/ui/task-detail-checks";
 import { TaskDetailCopyAction } from "@/components/ui/task-detail-copy-action";
+import { TaskDetailPrompts } from "@/components/ui/task-detail-prompts";
 import { TaskDetailSources } from "@/components/ui/task-detail-sources";
 import { isAppError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 import { logger } from "@/lib/logger";
 import { copyAllText, copyBlocks } from "@/modules/copy/text";
 import { getCopyDoc } from "@/modules/copy/service";
-import { listRuns } from "@/modules/pipeline/service";
+import { getTaskPrompts, listRuns } from "@/modules/pipeline/service";
 import { readSettingValues } from "@/modules/setting/service";
 import { TASK_STATUS_LABELS } from "@/modules/task/schema";
 import { getTask, type TaskView } from "@/modules/task/service";
@@ -45,9 +46,10 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
     throw error;
   }
 
-  const [validation, runs, copyDoc, settings] = await Promise.all([
+  const [validation, runs, prompts, copyDoc, settings] = await Promise.all([
     getValidation(id),
     listRuns(id),
+    getTaskPrompts(id),
     getCopyDoc(id),
     readSettingValues(),
   ]);
@@ -96,6 +98,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
             artifactCount={artifactCount}
             seam={validation.seam}
           />
+          <TaskDetailPrompts purpose={task.purpose} stages={prompts.stages} />
           <TaskDetailChecks validation={validation} />
         </div>
 
