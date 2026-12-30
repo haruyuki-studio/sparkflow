@@ -139,6 +139,21 @@ export class MagpieChatClient implements CopyClient {
   }
 }
 
+/** 风险提示的三节：主图、详情图、锁定 SKU 规格图，各写一句（docs/prd/06）。 */
+export const COPY_RISK_KEYS = ["main", "detail", "sku"] as const;
+
+export type CopyRiskKey = (typeof COPY_RISK_KEYS)[number];
+
+/**
+ * 三节的标题与写法：提示词、校验说明与界面小标题都读这一份，
+ * 改一处三处一起变（AGENTS.md 规则 1）。
+ */
+export const COPY_RISK_SECTIONS: Record<CopyRiskKey, { label: string; guidance: string }> = {
+  main: { label: "主图风险", guidance: "写清同一张主图只出现一个规格、SKU 不混淆" },
+  detail: { label: "详情图风险", guidance: "写清尺寸、颜色、材质与实物存在合理误差" },
+  sku: { label: "锁定 SKU 规格图风险", guidance: "写清规格图一经锁定、不随活动变化" },
+};
+
 /** 四块文案：与 `copy_doc` 的内容字段同名，`src/modules/copy` 可直接落库。 */
 export interface CopyDraft {
   /** 两个备选，一个四字一个五字。 */
@@ -146,7 +161,8 @@ export interface CopyDraft {
   materialName: string;
   marketingDaily: string;
   marketingPromo: string;
-  riskNote: string;
+  /** 风险提示三节，各一句；键见 `COPY_RISK_KEYS`。 */
+  riskNotes: Record<CopyRiskKey, string>;
 }
 
 /** 规则不满足时的编号（一条不满足记一条，页面按编号说清要改哪一块）。 */
@@ -157,8 +173,17 @@ export const COPY_RULE_CODES = {
   materialNameBannedChar: "COPY_MATERIAL_NAME_BANNED_CHAR",
   marketingEmpty: "COPY_MARKETING_EMPTY",
   promoUrgency: "COPY_PROMO_URGENCY",
-  riskNoteEmpty: "COPY_RISK_NOTE_EMPTY",
+  riskMainEmpty: "COPY_RISK_MAIN_EMPTY",
+  riskDetailEmpty: "COPY_RISK_DETAIL_EMPTY",
+  riskSkuEmpty: "COPY_RISK_SKU_EMPTY",
 } as const;
+
+/** 三节各自为空时的编号，键与 `COPY_RISK_KEYS` 一一对应。 */
+export const COPY_RISK_RULE_CODES: Record<CopyRiskKey, string> = {
+  main: COPY_RULE_CODES.riskMainEmpty,
+  detail: COPY_RULE_CODES.riskDetailEmpty,
+  sku: COPY_RULE_CODES.riskSkuEmpty,
+};
 
 /** 材质名不许出现的字（docs/prd/08「材质名」）。 */
 export const BANNED_MATERIAL_CHARS = ["皮", "革", "膜", "硅"] as const;
@@ -231,8 +256,13 @@ export function checkCopyDraft(draft: CopyDraft): CopyDraftIssue[] {
     });
   }
 
-  if (draft.riskNote.trim().length === 0) {
-    issues.push({ code: COPY_RULE_CODES.riskNoteEmpty, detail: "风险提示要写一句" });
+  for (const key of COPY_RISK_KEYS) {
+    if (draft.riskNotes[key].trim().length > 0) continue;
+    const section = COPY_RISK_SECTIONS[key];
+    issues.push({
+      code: COPY_RISK_RULE_CODES[key],
+      detail: `${section.label}要写一句：${section.guidance}`,
+    });
   }
 
   return issues;
@@ -244,7 +274,7 @@ const COPY_DRAFT_FIELDS = {
   materialName: ["materialName", "material_name"],
   marketingDaily: ["marketingDaily", "marketing_daily"],
   marketingPromo: ["marketingPromo", "marketing_promo"],
-  riskNote: ["riskNote", "risk_note"],
+  riskNotes: ["riskNotes", "risk_notes"],
 } as const;
 
 function pickField(source: Record<string, unknown>, keys: readonly string[]): unknown {
@@ -256,6 +286,20 @@ function pickField(source: Record<string, unknown>, keys: readonly string[]): un
 
 function asText(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+/**
+ * 风险提示三节：只认 `main` / `detail` / `sku` 三个键，缺的留空串，
+ * 由 `parseCopyDraft` 统一报成「缺少 riskNotes.sku」这种点名。
+ */
+function parseRiskNotes(value: unknown): Record<CopyRiskKey, string> {
+  const source =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const notes = {} as Record<CopyRiskKey, string>;
+  for (const key of COPY_RISK_KEYS) notes[key] = asText(source[key]);
+  return notes;
 }
 
 /** 剥掉 ```json 围栏：模型经常把 JSON 包在代码块里。 */
@@ -302,17 +346,24 @@ export function parseCopyDraft(text: string): CopyDraft {
       ? [asText(rawNames)]
       : [];
 
+  const riskNotes = parseRiskNotes(pickField(source, COPY_DRAFT_FIELDS.riskNotes));
+
   const draft: CopyDraft = {
     productNames,
     materialName: asText(pickField(source, COPY_DRAFT_FIELDS.materialName)),
     marketingDaily: asText(pickField(source, COPY_DRAFT_FIELDS.marketingDaily)),
     marketingPromo: asText(pickField(source, COPY_DRAFT_FIELDS.marketingPromo)),
-    riskNote: asText(pickField(source, COPY_DRAFT_FIELDS.riskNote)),
+    riskNotes,
   };
 
-  const missing = Object.entries(draft)
-    .filter(([, value]) => value.length === 0)
-    .map(([key]) => key);
+  const missing: string[] = [];
+  if (draft.productNames.length === 0) missing.push("productNames");
+  if (draft.materialName.length === 0) missing.push("materialName");
+  if (draft.marketingDaily.length === 0) missing.push("marketingDaily");
+  if (draft.marketingPromo.length === 0) missing.push("marketingPromo");
+  for (const key of COPY_RISK_KEYS) {
+    if (draft.riskNotes[key].length === 0) missing.push(`riskNotes.${key}`);
+  }
   if (missing.length > 0) {
     throw new StageError(
       UPSTREAM_ERROR_CODES.format,

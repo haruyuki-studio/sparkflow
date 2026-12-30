@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COPY_RULE_CODES } from "@/modules/gateway/copy";
+import { COPY_RISK_KEYS, COPY_RISK_SECTIONS, COPY_RULE_CODES } from "@/modules/gateway/copy";
 import { buildCopyMessages, copyDraftRules, copyRepairInstruction } from "./prompt";
 
 /**
@@ -32,6 +32,16 @@ describe("文案提示词", () => {
   it("活动版必须带限时卖点，规则里点名可选措辞（AC-06-3）", () => {
     expect(copyDraftRules().join("\n")).toContain("限时");
     expect(copyDraftRules().join("\n")).toContain("先到先得");
+  });
+
+  it("风险提示按主图、详情图、锁定 SKU 规格图三节各给一句规则（AC-F07-2）", () => {
+    const rules = copyDraftRules().join("\n");
+
+    expect(rules).toContain("riskNotes：一个对象");
+    for (const key of COPY_RISK_KEYS) {
+      expect(rules).toContain(`riskNotes.${key}：${COPY_RISK_SECTIONS[key].label}，`);
+      expect(rules).toContain(COPY_RISK_SECTIONS[key].guidance);
+    }
   });
 
   it("系统提示是 Agent 绑定的提示词加规则，用户输入是任务事实（MUST 2）", () => {

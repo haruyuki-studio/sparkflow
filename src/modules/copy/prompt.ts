@@ -3,9 +3,12 @@
  *
  * 四块规则由代码固定（docs/prd/06），用户改提示词只改语气与角度，规则这条改不掉；
  * 规则里的字数与禁用字取自文案通道的同一份常量，不在两处各写一遍。
+ * 风险提示三节（主图 / 详情图 / 锁定 SKU 规格图）的标题与写法同样从常量展开。
  */
 import {
   BANNED_MATERIAL_CHARS,
+  COPY_RISK_KEYS,
+  COPY_RISK_SECTIONS,
   MATERIAL_NAME_LENGTH,
   PRODUCT_NAME_LENGTHS,
   PROMO_URGENCY_WORDS,
@@ -32,7 +35,11 @@ export function copyDraftRules(): string[] {
     `materialName：材质名 ${MATERIAL_NAME_LENGTH} 个字，不出现「${BANNED_MATERIAL_CHARS.join("」「")}」。`,
     "marketingDaily：日常版营销文案；marketingPromo：活动版营销文案。",
     `活动版必须带上限时卖点（${PROMO_URGENCY_WORDS.join(" / ")} 任一处）。`,
-    "riskNote：一句风险提示，写清使用与售卖的边界，不夸大功效。",
+    `riskNotes：一个对象，三个键 ${COPY_RISK_KEYS.join(" / ")}，各写一句，都要落到自家成品上。`,
+    ...COPY_RISK_KEYS.map((key) => {
+      const section = COPY_RISK_SECTIONS[key];
+      return `riskNotes.${key}：${section.label}，${section.guidance}。`;
+    }),
   ];
 }
 
@@ -55,7 +62,10 @@ export function buildCopyMessages(facts: CopyTaskFacts, agentPrompt: string): Ch
 
   return [
     { role: "system", content: system.join("\n") },
-    { role: "user", content: [...factsLines(facts), "请按规则输出四块文案的 JSON。"].join("\n") },
+    {
+      role: "user",
+      content: [...factsLines(facts), "请按规则输出四块文案的 JSON。"].join("\n"),
+    },
   ];
 }
 

@@ -97,7 +97,9 @@ CREATE TABLE "copy_doc" (
     "material_name" TEXT NOT NULL,
     "marketing_daily" TEXT NOT NULL,
     "marketing_promo" TEXT NOT NULL,
-    "risk_note" TEXT NOT NULL,
+    "risk_main" TEXT NOT NULL,
+    "risk_detail" TEXT NOT NULL,
+    "risk_sku" TEXT NOT NULL,
 
     CONSTRAINT "copy_doc_pkey" PRIMARY KEY ("task_id")
 );

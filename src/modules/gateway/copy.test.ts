@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { StageError } from "@/lib/job-failure";
 import {
+  COPY_RISK_KEYS,
+  COPY_RISK_RULE_CODES,
   COPY_RULE_CODES,
   MagpieChatClient,
   checkCopyDraft,
@@ -274,7 +276,11 @@ const VALID_DRAFT: CopyDraft = {
   materialName: "棉麻布",
   marketingDaily: "放在书桌上，晚上开灯就是一片星空。",
   marketingPromo: "限时上新，第二件半价。",
-  riskNote: "手工制品存在轻微色差，介意慎拍。",
+  riskNotes: {
+    main: "同一张主图只放一件，不叠放多件。",
+    detail: "手工制品存在轻微色差，介意慎拍。",
+    sku: "锁定 SKU 规格图下单后不再更换。",
+  },
 };
 
 describe("四块文案的解析", () => {
@@ -298,7 +304,7 @@ describe("四块文案的解析", () => {
       material_name: VALID_DRAFT.materialName,
       marketing_daily: VALID_DRAFT.marketingDaily,
       marketing_promo: VALID_DRAFT.marketingPromo,
-      risk_note: VALID_DRAFT.riskNote,
+      risk_notes: VALID_DRAFT.riskNotes,
     });
 
     expect(parseCopyDraft(text)).toEqual(VALID_DRAFT);
@@ -311,7 +317,10 @@ describe("四块文案的解析", () => {
   });
 
   it("缺块时抛格式错误，并点名缺哪几块", () => {
-    const text = JSON.stringify({ ...VALID_DRAFT, riskNote: "" });
+    const text = JSON.stringify({
+      ...VALID_DRAFT,
+      riskNotes: { main: VALID_DRAFT.riskNotes.main, detail: VALID_DRAFT.riskNotes.detail },
+    });
 
     const error = (() => {
       try {
@@ -323,7 +332,7 @@ describe("四块文案的解析", () => {
     })();
 
     expect(error?.code).toBe(UPSTREAM_ERROR_CODES.format);
-    expect(error?.message).toContain("riskNote");
+    expect(error?.message).toContain("riskNotes.sku");
   });
 
   it("没有 JSON 对象、JSON 非法、内容为空时都抛格式错误", () => {
@@ -374,10 +383,15 @@ describe("四块文案的规则校验（docs/prd/08 AC-06-1 ~ AC-06-3）", () =>
     expect(issues.map((issue) => issue.code)).toContain(COPY_RULE_CODES.promoUrgency);
   });
 
-  it("风险提示要写一句", () => {
-    const issues = checkCopyDraft({ ...VALID_DRAFT, riskNote: "" });
+  it("风险提示三节各要写一句，缺哪节就按节报错（AC-F07-1）", () => {
+    for (const key of COPY_RISK_KEYS) {
+      const riskNotes = { ...VALID_DRAFT.riskNotes };
+      riskNotes[key] = "";
 
-    expect(issues.map((issue) => issue.code)).toContain(COPY_RULE_CODES.riskNoteEmpty);
+      const issues = checkCopyDraft({ ...VALID_DRAFT, riskNotes });
+
+      expect(issues.map((issue) => issue.code)).toContain(COPY_RISK_RULE_CODES[key]);
+    }
   });
 
   it("多处不合规时一次全部列出，不用改一处再被拦一处", () => {
@@ -386,7 +400,7 @@ describe("四块文案的规则校验（docs/prd/08 AC-06-1 ~ AC-06-3）", () =>
       materialName: "真皮面",
       marketingDaily: "",
       marketingPromo: "",
-      riskNote: "",
+      riskNotes: { main: "", detail: "", sku: "" },
     });
 
     expect(issues.map((issue) => issue.code).sort()).toEqual(
@@ -394,7 +408,9 @@ describe("四块文案的规则校验（docs/prd/08 AC-06-1 ~ AC-06-3）", () =>
         COPY_RULE_CODES.productNameCount,
         COPY_RULE_CODES.materialNameBannedChar,
         COPY_RULE_CODES.marketingEmpty,
-        COPY_RULE_CODES.riskNoteEmpty,
+        COPY_RISK_RULE_CODES.main,
+        COPY_RISK_RULE_CODES.detail,
+        COPY_RISK_RULE_CODES.sku,
       ].sort(),
     );
   });

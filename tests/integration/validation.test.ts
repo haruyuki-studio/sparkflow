@@ -85,7 +85,11 @@ const BAD_COPY_DRAFT = {
   materialName: "真皮革",
   marketingDaily: "云纹落在桌面上。",
   marketingPromo: "活动进行中。",
-  riskNote: "大促期间主图可替换。",
+  riskNotes: {
+    main: "同一张主图只放一个规格。",
+    detail: "尺寸与颜色可能有合理误差。",
+    sku: "规格图锁定后不随活动变化。",
+  },
 };
 
 function fakeCopyClient(payload: unknown): CopyClient {
