@@ -72,6 +72,12 @@ export interface TaskAssetRef {
   assetId: string;
 }
 
+/** 一条待建任务的草稿与它的素材槽位。 */
+interface TaskDraftEntry {
+  draft: TaskDraft;
+  refs: readonly TaskAssetRef[];
+}
+
 /**
  * 建任务与它的素材槽位在同一个事务里：任务没有槽位就执行不了，
  * 不能出现「任务建好了、槽位没写上」的中间态。
@@ -80,12 +86,34 @@ export async function createTaskWithAssetsRecord(
   draft: TaskDraft,
   refs: readonly TaskAssetRef[],
 ): Promise<TaskRecord> {
+  const [task] = await createTasksWithAssetsRecord([{ draft, refs }]);
+  return task;
+}
+
+/**
+ * 批量建任务（F-04）：N 条任务与它们的槽位在同一个事务里写，任一条失败整体回滚。
+ *
+ * 单条创建也走这里（取唯一的那条），写库路径只有一份。
+ * 逐条顺序写而不是 `createMany`：任务行要拿回 id 才能写槽位，而返回值的顺序
+ * 必须与传入的 `entries` 一致（AC-F04-1 按素材顺序核对）。
+ */
+export async function createTasksWithAssetsRecord(
+  entries: readonly TaskDraftEntry[],
+): Promise<TaskRecord[]> {
   return getDb().$transaction(async (tx) => {
-    const task = await tx.task.create({ data: draft, select: TASK_SELECT });
-    await tx.taskAsset.createMany({
-      data: refs.map((ref) => ({ taskId: task.id, role: ref.role, assetId: ref.assetId })),
-    });
-    return task;
+    const tasks: TaskRecord[] = [];
+    for (const entry of entries) {
+      const task = await tx.task.create({ data: entry.draft, select: TASK_SELECT });
+      await tx.taskAsset.createMany({
+        data: entry.refs.map((ref) => ({
+          taskId: task.id,
+          role: ref.role,
+          assetId: ref.assetId,
+        })),
+      });
+      tasks.push(task);
+    }
+    return tasks;
   });
 }
 

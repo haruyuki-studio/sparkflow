@@ -10,6 +10,7 @@ import { getAsset, listAssets } from "@/modules/asset/service";
 import { buildTaskDraft, type TaskAssetFacts } from "./draft";
 import {
   createTaskWithAssetsRecord,
+  createTasksWithAssetsRecord,
   deleteTaskRecord,
   findTaskRecord,
   listTaskAssetRecords,
@@ -21,9 +22,12 @@ import {
   type TaskRecord,
 } from "./repo";
 import {
+  TASK_BATCH_MAX_ASSETS,
+  TASK_BATCH_PURPOSES,
   TASK_PURPOSE_LABELS,
   TASK_SCENE_STYLE_PURPOSES,
   TASK_STATUS_LABELS,
+  type CreateTaskBatchInput,
   type CreateTaskInput,
   type ListTasksQuery,
   type TaskAssetRole,
@@ -31,7 +35,7 @@ import {
   type TaskStatus,
   type UpdateTaskParamsInput,
 } from "./schema";
-import { assertSlotRefs, purposeRequirementMessage } from "./slots";
+import { assertSlotRefs, purposeRequirementMessage, requiredSlots } from "./slots";
 
 export interface TaskAssetView {
   role: TaskAssetRole;
@@ -169,11 +173,62 @@ function assetViewsOf(facts: readonly ResolvedAsset[]): TaskAssetView[] {
   return facts.map(({ role, assetId, name, imageUrl }) => ({ role, assetId, name, imageUrl }));
 }
 
+/**
+ * 建任务前的共用准备：核对槽位与素材类型，再把标题与参数固化成草稿。
+ *
+ * 单条创建与批量提交都走这一遍 —— 校验、槽位推导、标题派生只有一份。
+ */
+async function prepareTask(input: CreateTaskInput) {
+  const facts = await resolveAssetFacts(input.purpose, input.assetIds);
+  return { draft: buildTaskDraft(input, facts), refs: input.assetIds, facts };
+}
+
 /** 建任务草稿：槽位与素材类型都过了，才把标题与参数固化进任务行。 */
 export async function createTask(input: CreateTaskInput): Promise<TaskView> {
-  const facts = await resolveAssetFacts(input.purpose, input.assetIds);
-  const record = await createTaskWithAssetsRecord(buildTaskDraft(input, facts), input.assetIds);
+  const { draft, refs, facts } = await prepareTask(input);
+  const record = await createTaskWithAssetsRecord(draft, refs);
   return toTaskView(record, assetViewsOf(facts));
+}
+
+/**
+ * 批量提交（F-04）：一次 N 张同类素材 → N 个参数相同的任务。
+ *
+ * 每张素材都走单条创建的同一条准备路径（`prepareTask`），所以槽位推导、素材类型核对与
+ * 标题派生与单条创建完全一致；N 条任务在同一个事务里写库，任一条失败整体回滚（AC-F04-3）。
+ * 贴图合成有两个槽位，批量的组合口径未定，这里直接拒绝。
+ */
+export async function createTaskBatch(input: CreateTaskBatchInput): Promise<TaskView[]> {
+  if (!TASK_BATCH_PURPOSES.includes(input.purpose)) {
+    throw AppError.validationFailed("贴图合成有两个槽位，批量的组合口径未定", {
+      code: "TASK_BATCH_PURPOSE_UNSUPPORTED",
+      purpose: input.purpose,
+      supported: TASK_BATCH_PURPOSES,
+    });
+  }
+
+  const assetIds = [...new Set(input.assetIds)];
+  if (assetIds.length === 0) {
+    throw AppError.validationFailed("至少选一张素材", { code: "TASK_BATCH_ASSETS_EMPTY" });
+  }
+  if (assetIds.length > TASK_BATCH_MAX_ASSETS) {
+    throw AppError.validationFailed(`一次最多提交 ${TASK_BATCH_MAX_ASSETS} 张素材`, {
+      code: "TASK_BATCH_ASSETS_TOO_MANY",
+      max: TASK_BATCH_MAX_ASSETS,
+      count: assetIds.length,
+    });
+  }
+
+  // 批量只支持单槽位用途：每张素材占同一格，其余参数原样复制给每一张。
+  const [role] = requiredSlots(input.purpose);
+  const prepared = await Promise.all(
+    assetIds.map((assetId) => prepareTask({ ...input, assetIds: [{ role, assetId }] })),
+  );
+
+  const records = await createTasksWithAssetsRecord(
+    prepared.map(({ draft, refs }) => ({ draft, refs })),
+  );
+
+  return records.map((record, index) => toTaskView(record, assetViewsOf(prepared[index].facts)));
 }
 
 /**

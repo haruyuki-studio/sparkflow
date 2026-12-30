@@ -90,6 +90,17 @@ export const TASK_PURPOSE_SLOTS: Record<TaskPurpose, readonly TaskAssetRole[]> =
   scene: ["motif"],
 };
 
+/**
+ * 批量提交（F-04）只支持单槽位用途：一次 N 张同类素材 → N 个参数相同的任务。
+ *
+ * 贴图合成有两个槽位（图案源图 + 场景底图），「N 个图案配同一个场景」这种组合口径没定，
+ * 不在本单范围，接口收到它返回 400。
+ */
+export const TASK_BATCH_PURPOSES: readonly TaskPurpose[] = ["white", "seamless", "scene"];
+
+/** 一次批量提交最多几张素材（F-04）。 */
+export const TASK_BATCH_MAX_ASSETS = 12;
+
 /** 参数默认值（docs/design/workbench.md §8.7；设置页可改，新建任务时预填）。 */
 export const TASK_PARAM_DEFAULTS = {
   ratio: "4:3",
@@ -113,6 +124,32 @@ export const taskAssetRefSchema = z.object({
 });
 
 /**
+ * 场景风格与承载物只对「贴图合成 / 生成场景」有效（docs/prd/03-tasks.md 参数表）。
+ *
+ * 单条创建与批量提交共用这一条规则：批量把参数原样交给同一条建任务路径，
+ * 两条接口对同一个参数必须给出同一个结论。
+ */
+function refineSceneParams(
+  input: { purpose: TaskPurpose; sceneStyle?: TaskSceneStyle; surface?: TaskSurface },
+  ctx: z.RefinementCtx,
+) {
+  if (input.sceneStyle && !TASK_SCENE_STYLE_PURPOSES.includes(input.purpose)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["sceneStyle"],
+      message: "这个用途没有场景风格参数",
+    });
+  }
+  if (input.surface && !TASK_SCENE_STYLE_PURPOSES.includes(input.purpose)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["surface"],
+      message: "这个用途没有承载物参数",
+    });
+  }
+}
+
+/**
  * 新建任务（POST /api/tasks）的请求体，与 docs/prd/03-tasks.md 的接口约定一致。
  *
  * 标题不由客户端传：它从用途与主素材名派生（`./draft.ts`），避免同一件事有两个来源。
@@ -131,24 +168,33 @@ export const createTaskSchema = z
     surface: z.enum(TASK_SURFACES, "承载物只能是餐桌、餐边柜或书桌").optional(),
     unifyLight: z.boolean().default(TASK_PARAM_DEFAULTS.unifyLight),
   })
-  .superRefine((input, ctx) => {
-    if (input.sceneStyle && !TASK_SCENE_STYLE_PURPOSES.includes(input.purpose)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["sceneStyle"],
-        message: "这个用途没有场景风格参数",
-      });
-    }
-    if (input.surface && !TASK_SCENE_STYLE_PURPOSES.includes(input.purpose)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["surface"],
-        message: "这个用途没有承载物参数",
-      });
-    }
-  });
+  .superRefine(refineSceneParams);
 
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
+
+/**
+ * 批量提交（POST /api/tasks/batch）的请求体（F-04）：一次 N 张同类素材，建 N 个参数相同的任务。
+ *
+ * 与单条创建只差两处：`assetIds` 是素材 id 数组（槽位由用途唯一决定），
+ * 用途限定在 `TASK_BATCH_PURPOSES`。其余参数同名同义，服务层把它们原样交给同一条建任务路径。
+ */
+export const createTaskBatchSchema = z
+  .object({
+    purpose: z.enum(TASK_PURPOSES, "用途只能是贴图合成、白底处理、四方连续或生成场景"),
+    assetIds: z.array(z.string().trim().min(1, "素材 id 不能为空")).min(1, "至少选一张素材"),
+    ratio: z.enum(TASK_RATIOS, "比例只能是 4:3、3:4 或 1:1"),
+    material: z.enum(TASK_MATERIALS, "材质质感只能是 TPU、复合布、仿布或棉麻"),
+    outputSize: z.enum(TASK_OUTPUT_SIZES, "输出尺寸只能是 8K、4K 或 2K"),
+    sceneStyle: z.enum(TASK_SCENE_STYLES, "场景风格不在可选范围内").optional(),
+    category: z
+      .enum(TASK_CATEGORIES, "品类只能是桌布、餐桌垫、电视柜垫、洗衣机垫或地垫")
+      .default(TASK_CATEGORY_DEFAULT),
+    surface: z.enum(TASK_SURFACES, "承载物只能是餐桌、餐边柜或书桌").optional(),
+    unifyLight: z.boolean().default(TASK_PARAM_DEFAULTS.unifyLight),
+  })
+  .superRefine(refineSceneParams);
+
+export type CreateTaskBatchInput = z.infer<typeof createTaskBatchSchema>;
 
 
 /**
