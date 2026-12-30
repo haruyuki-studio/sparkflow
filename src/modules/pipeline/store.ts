@@ -25,6 +25,8 @@ export interface PipelineTaskSnapshot {
   material: string | null;
   outputSize: string | null;
   sceneStyle: string | null;
+  category: string | null;
+  surface: string | null;
   unifyLight: boolean;
   /** 角色 → 素材 id（`motif` / `scene` / `white`）。 */
   assetIds: Record<string, string>;
@@ -102,6 +104,8 @@ export const pipelineStore: PipelineStore = {
         material: task.material,
         outputSize: task.outputSize,
         sceneStyle: task.sceneStyle,
+        category: task.category,
+        surface: task.surface,
         unifyLight: task.unifyLight ?? false,
         assetIds,
       },

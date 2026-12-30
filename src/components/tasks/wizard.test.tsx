@@ -70,6 +70,8 @@ function taskView(): TaskView {
     material: "TPU",
     outputSize: "8K",
     sceneStyle: null,
+    category: "桌布",
+    surface: null,
     unifyLight: true,
     createdAt: "2026-12-29T00:00:00.000Z",
     updatedAt: "2026-12-29T00:00:00.000Z",

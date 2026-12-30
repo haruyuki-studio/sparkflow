@@ -5,7 +5,7 @@ import type { CreateTaskInput } from "./schema";
 /**
  * 任务草稿的生成（docs/prd/03-tasks.md MUST 4：参数在创建时固化）。
  *
- * 标题从用途与主素材名派生；没有场景风格的用途不落 `sceneStyle`。
+ * 标题从用途与主素材名派生；没有场景风格 / 承载物的用途不落这两列。
  */
 const motif: TaskAssetFacts = {
   role: "motif",
@@ -36,6 +36,8 @@ const composeInput: CreateTaskInput = {
   material: "TPU",
   outputSize: "8K",
   sceneStyle: "奶油原木",
+  category: "餐桌垫",
+  surface: "书桌",
   unifyLight: true,
 };
 
@@ -54,7 +56,7 @@ describe("任务标题派生", () => {
 });
 
 describe("任务草稿固化参数", () => {
-  it("AC-3 贴图合成保留场景风格与统一光影", () => {
+  it("AC-3 贴图合成保留场景风格、承载物与统一光影", () => {
     expect(buildTaskDraft(composeInput, [motif, scene])).toEqual({
       title: "贴图合成 · 碎花布",
       purpose: "compose",
@@ -62,11 +64,13 @@ describe("任务草稿固化参数", () => {
       material: "TPU",
       outputSize: "8K",
       sceneStyle: "奶油原木",
+      category: "餐桌垫",
+      surface: "书桌",
       unifyLight: true,
     });
   });
 
-  it("AC-3 白底处理没有场景风格，落库为 null", () => {
+  it("AC-3 AC-F06-2 白底处理没有场景风格与承载物，落库为 null，品类照常固化", () => {
     const draft = buildTaskDraft(
       {
         purpose: "white",
@@ -74,17 +78,26 @@ describe("任务草稿固化参数", () => {
         ratio: "1:1",
         material: "棉麻",
         outputSize: "4K",
+        category: "餐桌垫",
+        surface: "书桌",
         unifyLight: false,
       },
       [white],
     );
 
     expect(draft.sceneStyle).toBeNull();
+    expect(draft.surface).toBeNull();
+    expect(draft.category).toBe("餐桌垫");
     expect(draft).toMatchObject({ ratio: "1:1", material: "棉麻", outputSize: "4K", unifyLight: false });
   });
 
   it("AC-3 贴图合成没选场景风格时落库为 null，而不是空字符串", () => {
     const draft = buildTaskDraft({ ...composeInput, sceneStyle: undefined }, [motif, scene]);
     expect(draft.sceneStyle).toBeNull();
+  });
+
+  it("AC-F06-3 贴图合成没选承载物时落库为 null，摘要据此写「—」", () => {
+    const draft = buildTaskDraft({ ...composeInput, surface: undefined }, [motif, scene]);
+    expect(draft.surface).toBeNull();
   });
 });

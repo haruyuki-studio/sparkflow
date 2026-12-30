@@ -27,6 +27,8 @@ export interface TaskParams {
   readonly outputSize: string | null;
   readonly material: string | null;
   readonly sceneStyle?: string | null;
+  readonly category?: string | null;
+  readonly surface?: string | null;
   readonly unifyLight?: boolean;
 }
 
@@ -40,9 +42,11 @@ export interface OutputSpec {
   readonly size: string | null;
 }
 
-/** 提示词模板拿到的参数：成品规格 + 场景风格、统一光影与这次用到的素材类型。 */
+/** 提示词模板拿到的参数：成品规格 + 品类、承载物、场景风格、统一光影与这次用到的素材类型。 */
 export interface PromptParams extends OutputSpec {
   readonly sceneStyle: string | null;
+  readonly category: string | null;
+  readonly surface: string | null;
   readonly unifyLight: boolean;
   readonly roles: readonly TaskAssetRole[];
 }
@@ -174,6 +178,8 @@ export function promptParamsOf(task: TaskParams & { readonly purpose: string }):
   return {
     ...outputSpecOf(task),
     sceneStyle: task.sceneStyle ?? null,
+    category: task.category ?? null,
+    surface: task.surface ?? null,
     unifyLight: task.unifyLight ?? false,
     roles: purposePathOf(task.purpose).inputs,
   };
@@ -207,6 +213,8 @@ export const PURPOSE_PATHS: Record<TaskPurpose, PurposePath> = {
       [
         "把图案源图贴到场景底图上：图案跟随场景的透视与布料垂坠起褶，不扭曲物体结构，图案不浮在表面",
         specLineOf(params),
+        params.surface ? `承载物：${params.surface}` : null,
+        params.category ? `品类：${params.category}` : null,
         params.sceneStyle ? `场景风格：${params.sceneStyle}` : null,
       ]
         .filter(Boolean)
@@ -239,6 +247,8 @@ export const PURPOSE_PATHS: Record<TaskPurpose, PurposePath> = {
         "按场景风格生成承载图案的场景图（桌布、床品、窗帘等）：图案从图案源图取，",
         "透视贴合、光影统一、垂坠自然、边缘干净",
         specLineOf(params),
+        params.surface ? `承载物：${params.surface}` : null,
+        params.category ? `品类：${params.category}` : null,
         params.sceneStyle ? `场景风格：${params.sceneStyle}` : null,
       ]
         .filter(Boolean)

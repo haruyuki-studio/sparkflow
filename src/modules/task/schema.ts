@@ -63,6 +63,21 @@ export type TaskSceneStyle = (typeof TASK_SCENE_STYLES)[number];
 /** 场景风格只有贴图合成与生成场景才有（docs/design/workbench.md §7.5 第 2 步）。 */
 export const TASK_SCENE_STYLE_PURPOSES: readonly TaskPurpose[] = ["compose", "scene"];
 
+/** 品类：成品图做出来的东西是哪一类织物（docs/acceptance/test-cases.md F-06、B1 业务定位）。 */
+export const TASK_CATEGORIES = ["桌布", "餐桌垫", "电视柜垫", "洗衣机垫", "地垫"] as const;
+export type TaskCategory = (typeof TASK_CATEGORIES)[number];
+
+/** 承载物：成品图里这件织物铺在哪上面（F-06、T4 需求）。 */
+export const TASK_SURFACES = ["餐桌", "餐边柜", "书桌"] as const;
+export type TaskSurface = (typeof TASK_SURFACES)[number];
+
+/**
+ * 承载物与场景风格是同一组用途（贴图合成与生成场景）：其余用途的成品里没有「铺在哪」这件事，
+ * 所以两者共用 `TASK_SCENE_STYLE_PURPOSES`，不再另立一份用途清单。
+ */
+export const TASK_CATEGORY_DEFAULT: TaskCategory = "桌布";
+export const TASK_SURFACE_DEFAULT: TaskSurface = "餐桌";
+
 /** 素材槽位与素材类型同名：`task_asset.role` 必须与 `asset.kind` 一致。 */
 export const TASK_ASSET_ROLES = ASSET_KINDS;
 export type TaskAssetRole = AssetKind;
@@ -80,11 +95,15 @@ export const TASK_PARAM_DEFAULTS = {
   ratio: "4:3",
   material: "TPU",
   outputSize: "8K",
+  category: TASK_CATEGORY_DEFAULT,
+  surface: TASK_SURFACE_DEFAULT,
   unifyLight: true,
 } as const satisfies {
   ratio: TaskRatio;
   material: TaskMaterial;
   outputSize: TaskOutputSize;
+  category: TaskCategory;
+  surface: TaskSurface;
   unifyLight: boolean;
 };
 
@@ -106,6 +125,10 @@ export const createTaskSchema = z
     material: z.enum(TASK_MATERIALS, "材质质感只能是 TPU、复合布、仿布或棉麻"),
     outputSize: z.enum(TASK_OUTPUT_SIZES, "输出尺寸只能是 8K、4K 或 2K"),
     sceneStyle: z.enum(TASK_SCENE_STYLES, "场景风格不在可选范围内").optional(),
+    category: z
+      .enum(TASK_CATEGORIES, "品类只能是桌布、餐桌垫、电视柜垫、洗衣机垫或地垫")
+      .default(TASK_CATEGORY_DEFAULT),
+    surface: z.enum(TASK_SURFACES, "承载物只能是餐桌、餐边柜或书桌").optional(),
     unifyLight: z.boolean().default(TASK_PARAM_DEFAULTS.unifyLight),
   })
   .superRefine((input, ctx) => {
@@ -116,16 +139,25 @@ export const createTaskSchema = z
         message: "这个用途没有场景风格参数",
       });
     }
+    if (input.surface && !TASK_SCENE_STYLE_PURPOSES.includes(input.purpose)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["surface"],
+        message: "这个用途没有承载物参数",
+      });
+    }
   });
 
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 
 
 /**
- * 「继续配置」（PATCH /api/tasks/[id]）的请求体：草稿任务的素材槽位与五项参数。
+/**
+ * 「继续配置」（PATCH /api/tasks/[id]）的请求体：草稿任务的素材槽位与参数。
  *
  * 用途不在这里：它决定需要哪几格素材，改用途等于换一件事做（PRD MUST 4）。
  * `assetIds` 可以不传，表示只改参数、不动素材。
+ * `surface` 是否适用由用途决定，服务层按任务已有的用途拒绝（与场景风格同一条规则）。
  */
 export const updateTaskParamsSchema = z.object({
   assetIds: z.array(taskAssetRefSchema).min(1, "至少选一张素材").optional(),
@@ -133,6 +165,10 @@ export const updateTaskParamsSchema = z.object({
   material: z.enum(TASK_MATERIALS, "材质质感只能是 TPU、复合布、仿布或棉麻"),
   outputSize: z.enum(TASK_OUTPUT_SIZES, "输出尺寸只能是 8K、4K 或 2K"),
   sceneStyle: z.enum(TASK_SCENE_STYLES, "场景风格不在可选范围内").optional(),
+  category: z
+    .enum(TASK_CATEGORIES, "品类只能是桌布、餐桌垫、电视柜垫、洗衣机垫或地垫")
+    .default(TASK_CATEGORY_DEFAULT),
+  surface: z.enum(TASK_SURFACES, "承载物只能是餐桌、餐边柜或书桌").optional(),
   unifyLight: z.boolean().default(TASK_PARAM_DEFAULTS.unifyLight),
 });
 

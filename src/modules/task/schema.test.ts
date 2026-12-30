@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  TASK_CATEGORIES,
   TASK_PARAM_DEFAULTS,
   TASK_PURPOSE_SLOTS,
   TASK_RATIOS,
+  TASK_SURFACES,
   TASK_STATUS_FILTERS,
   TASK_STATUS_LABELS,
   TASK_STEPS,
   createTaskSchema,
   listTasksQuerySchema,
+  updateTaskParamsSchema,
 } from "./schema";
 
 /**
@@ -78,9 +81,16 @@ describe("新建任务的参数校验", () => {
       ratio: "4:3",
       material: "TPU",
       outputSize: "8K",
+      category: "桌布",
+      surface: "餐桌",
       unifyLight: true,
     });
     expect(TASK_RATIOS).toEqual(["4:3", "3:4", "1:1"]);
+  });
+
+  it("AC-F06-2 品类与承载物的选项只在登记表里写一次", () => {
+    expect(TASK_CATEGORIES).toEqual(["桌布", "餐桌垫", "电视柜垫", "洗衣机垫", "地垫"]);
+    expect(TASK_SURFACES).toEqual(["餐桌", "餐边柜", "书桌"]);
   });
 
   it("AC-3 比例不在可选范围内时拒绝", () => {
@@ -125,6 +135,62 @@ describe("新建任务的参数校验", () => {
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.path).toEqual(["sceneStyle"]);
     expect(result.error?.issues[0]?.message).toBe("这个用途没有场景风格参数");
+  });
+
+  it("AC-F06-2 品类不在登记值里时拒绝", () => {
+    expect(createTaskSchema.safeParse({ ...composeBody, category: "抱枕套" }).success).toBe(false);
+  });
+
+  it("AC-F06-2 品类不传时取默认「桌布」", () => {
+    const parsed = createTaskSchema.parse({ ...composeBody, category: undefined });
+
+    expect(parsed.category).toBe("桌布");
+  });
+
+  it("AC-F06-2 承载物不在登记值里时拒绝", () => {
+    expect(createTaskSchema.safeParse({ ...composeBody, surface: "床" }).success).toBe(false);
+  });
+
+  it("AC-F06-2 贴图合成与生成场景可以带承载物", () => {
+    expect(createTaskSchema.safeParse({ ...composeBody, surface: "书桌" }).success).toBe(true);
+    expect(
+      createTaskSchema.safeParse({
+        purpose: "scene",
+        assetIds: [{ role: "motif", assetId: "asset-motif" }],
+        ratio: "4:3",
+        material: "TPU",
+        outputSize: "8K",
+        surface: "餐边柜",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("AC-F06-2 白底处理与四方连续带承载物时拒绝，并指出是哪个字段", () => {
+    for (const purpose of ["white", "seamless"] as const) {
+      const result = createTaskSchema.safeParse({
+        purpose,
+        assetIds: [
+          purpose === "white"
+            ? { role: "white", assetId: "asset-white" }
+            : { role: "motif", assetId: "asset-motif" },
+        ],
+        ratio: "1:1",
+        material: "棉麻",
+        outputSize: "4K",
+        surface: "书桌",
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.path).toEqual(["surface"]);
+      expect(result.error?.issues[0]?.message).toBe("这个用途没有承载物参数");
+    }
+  });
+
+  it("AC-F06-2 继续配置的请求体同样收品类与承载物，品类缺省取默认值", () => {
+    const parsed = updateTaskParamsSchema.parse({ ratio: "1:1", material: "棉麻", outputSize: "4K" });
+
+    expect(parsed.category).toBe("桌布");
+    expect(parsed.surface).toBeUndefined();
   });
 
   it("贴图合成不选场景风格也合法", () => {

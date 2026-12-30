@@ -23,6 +23,8 @@ function paramsOf(purpose: TaskPurpose) {
     material: "TPU",
     outputSize: "8K",
     sceneStyle: purpose === "compose" || purpose === "scene" ? "奶油原木" : null,
+    category: "餐桌垫",
+    surface: purpose === "compose" || purpose === "scene" ? "书桌" : null,
     unifyLight: true,
   });
 }
@@ -55,12 +57,38 @@ describe("四条用途的提示词拼装", () => {
     expect(prompt).toContain("场景风格：奶油原木");
   });
 
+  it("AC-F06-1 贴图合成的提示词带承载物与品类，顺序在场景风格之前", () => {
+    const prompt = PURPOSE_PATHS.compose.prompt(paramsOf("compose"));
+
+    expect(prompt).toContain("承载物：书桌");
+    expect(prompt).toContain("品类：餐桌垫");
+    expect(prompt.indexOf("承载物：书桌")).toBeLessThan(prompt.indexOf("品类：餐桌垫"));
+    expect(prompt.indexOf("品类：餐桌垫")).toBeLessThan(prompt.indexOf("场景风格：奶油原木"));
+  });
+
+  it("AC-F06-1 生成场景的提示词带承载物与品类", () => {
+    const prompt = PURPOSE_PATHS.scene.prompt(paramsOf("scene"));
+
+    expect(prompt).toContain("承载物：书桌");
+    expect(prompt).toContain("品类：餐桌垫");
+  });
+
+  it("AC-F06-1 没选承载物时不写这一行，品类照常带上", () => {
+    const prompt = PURPOSE_PATHS.scene.prompt(
+      promptParamsOf({ purpose: "scene", ratio: "4:3", material: "TPU", outputSize: "8K", category: "地垫" }),
+    );
+
+    expect(prompt).not.toContain("承载物");
+    expect(prompt).toContain("品类：地垫");
+  });
+
   it("AC-1073-2 白底处理写清抹除与转纯白，不带场景风格", () => {
     const prompt = PURPOSE_PATHS.white.prompt(paramsOf("white"));
 
     expect(prompt).toContain("转成纯白底");
     expect(prompt).toContain("保留织物纹理");
     expect(prompt).not.toContain("场景风格");
+    expect(prompt).not.toContain("承载物");
   });
 
   it("AC-1073-2 四方连续写清四边对花与跨边界续接", () => {

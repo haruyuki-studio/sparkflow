@@ -22,6 +22,8 @@ const TASK: PipelineTaskSnapshot = {
   material: "亚麻",
   outputSize: "1024x1024",
   sceneStyle: null,
+  category: "桌布",
+  surface: null,
   unifyLight: false,
   assetIds: { motif: "asset-1", scene: "asset-2" },
 };

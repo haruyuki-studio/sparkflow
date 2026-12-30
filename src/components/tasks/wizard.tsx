@@ -16,11 +16,13 @@ import {
   TASK_SCENE_STYLE_PURPOSES,
   TASK_STEPS,
   type TaskAssetRole,
+  type TaskCategory,
   type TaskMaterial,
   type TaskOutputSize,
   type TaskPurpose,
   type TaskRatio,
   type TaskSceneStyle,
+  type TaskSurface,
 } from "@/modules/task/schema";
 import { missingSlots, requiredSlots, slotLabel } from "@/modules/task/slots";
 import { buildTaskSummaryRows, type TaskSummaryRow } from "@/modules/task/summary";
@@ -115,6 +117,8 @@ function TaskDraftWizard({
   const [material, setMaterial] = useState<TaskMaterial>(defaults.material);
   const [outputSize, setOutputSize] = useState<TaskOutputSize>(defaults.outputSize);
   const [sceneStyle, setSceneStyle] = useState<TaskSceneStyle>(TASK_SCENE_STYLES[0]);
+  const [category, setCategory] = useState<TaskCategory>(TASK_PARAM_DEFAULTS.category);
+  const [surface, setSurface] = useState<TaskSurface>(TASK_PARAM_DEFAULTS.surface);
   const [unifyLight, setUnifyLight] = useState<boolean>(TASK_PARAM_DEFAULTS.unifyLight);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -156,7 +160,8 @@ function TaskDraftWizard({
           ratio,
           material,
           outputSize,
-          ...(TASK_SCENE_STYLE_PURPOSES.includes(purpose) ? { sceneStyle } : {}),
+          category,
+          ...(TASK_SCENE_STYLE_PURPOSES.includes(purpose) ? { sceneStyle, surface } : {}),
           unifyLight,
         }),
       });
@@ -191,11 +196,15 @@ function TaskDraftWizard({
           ratio={ratio}
           material={material}
           outputSize={outputSize}
+          category={category}
+          surface={surface}
           sceneStyle={sceneStyle}
           unifyLight={unifyLight}
           onRatio={setRatio}
           onMaterial={setMaterial}
           onOutputSize={setOutputSize}
+          onCategory={setCategory}
+          onSurface={setSurface}
           onSceneStyle={setSceneStyle}
           onUnifyLight={setUnifyLight}
         />
@@ -258,6 +267,8 @@ function TaskCreated({ task }: { task: TaskView }) {
     ratio: task.ratio ?? "—",
     outputSize: task.outputSize ?? "—",
     material: task.material ?? "—",
+    category: task.category,
+    surface: task.surface,
     sceneStyle: task.sceneStyle,
     assets: task.assets.map(({ role, name }) => ({ role, name })),
   });

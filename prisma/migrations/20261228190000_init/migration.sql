@@ -179,6 +179,8 @@ CREATE TABLE "task" (
     "material" TEXT,
     "output_size" TEXT,
     "scene_style" TEXT,
+    "category" TEXT,
+    "surface" TEXT,
     "unify_light" BOOLEAN,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
