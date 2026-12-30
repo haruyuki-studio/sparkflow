@@ -42,10 +42,16 @@ export function buildTaskSummaryRows(input: TaskSummaryInput): TaskSummaryRow[] 
     if (input.sceneStyle) rows.push({ label: "场景风格", value: input.sceneStyle });
   }
 
+  // 一格可以有多张素材（F-04 批量提交）：同格的名字用顿号连起来，格与格之间仍用加号。
   rows.push({
     label: "素材",
     value: requiredSlots(input.purpose)
-      .map((role) => input.assets.find((asset) => asset.role === role)?.name ?? "—")
+      .map((role) => {
+        const names = input.assets
+          .filter((asset) => asset.role === role)
+          .map((asset) => asset.name);
+        return names.length > 0 ? names.join("、") : "—";
+      })
       .join(" + "),
   });
 

@@ -2,9 +2,10 @@
 
 import { Panel } from "@/components/ui/Panel";
 import { Switch } from "@/components/ui/Switch";
-import { HINT_CLASS, LABEL_CLASS, chipClass } from "@/components/ui/styles";
+import { HINT_CLASS, LABEL_CLASS, chipClass, noticeClass } from "@/components/ui/styles";
 import { outputEdgeOf, UPSTREAM_MAX_EDGE } from "@/modules/pipeline/paths";
 import {
+  TASK_BATCH_PURPOSES,
   TASK_CATEGORIES,
   TASK_MATERIALS,
   TASK_OUTPUT_SIZES,
@@ -12,7 +13,6 @@ import {
   TASK_SCENE_STYLES,
   TASK_SCENE_STYLE_PURPOSES,
   TASK_SURFACES,
-  type TaskAssetRole,
   type TaskCategory,
   type TaskMaterial,
   type TaskOutputSize,
@@ -25,7 +25,7 @@ import { requiredSlots, slotLabel } from "@/modules/task/slots";
 import { buildTaskSummaryRows } from "@/modules/task/summary";
 
 import { thumbnailStyle } from "./task-thumbnail";
-import type { WizardAsset } from "./wizard-types";
+import type { WizardAsset, WizardSlots } from "./wizard-types";
 
 /**
  * 输出尺寸的提示：档位名对应的成品长边，超出上游上限的那部分是上采样。
@@ -46,7 +46,7 @@ const OUTPUT_SIZE_HINT = `${TASK_OUTPUT_SIZES.map(
 export interface WizardParamsStepProps {
   purpose: TaskPurpose;
   assets: readonly WizardAsset[];
-  slots: Partial<Record<TaskAssetRole, string>>;
+  slots: WizardSlots;
   ratio: TaskRatio;
   material: TaskMaterial;
   outputSize: TaskOutputSize;
@@ -118,10 +118,15 @@ export function WizardParamsStep({
   onUnifyLight,
 }: WizardParamsStepProps) {
   const hasSceneParams = TASK_SCENE_STYLE_PURPOSES.includes(purpose);
-  const picked = requiredSlots(purpose).flatMap((role) => {
-    const asset = assets.find((item) => item.id === slots[role]);
-    return asset ? [{ role, asset }] : [];
-  });
+  const picked = requiredSlots(purpose).flatMap((role) =>
+    (slots[role] ?? []).flatMap((id) => {
+      const asset = assets.find((item) => item.id === id);
+      return asset ? [{ role, asset }] : [];
+    }),
+  );
+
+  /** 勾了多张同类素材：这一批会建 N 个参数相同的任务（F-04）。 */
+  const batchCount = TASK_BATCH_PURPOSES.includes(purpose) ? picked.length : 0;
 
   const rows = buildTaskSummaryRows({
     purpose,
@@ -170,7 +175,7 @@ export function WizardParamsStep({
           {picked.length > 0 ? (
             <ul className="flex flex-wrap gap-2">
               {picked.map(({ role, asset }) => (
-                <li key={role} className="space-y-1">
+                <li key={`${role}-${asset.id}`} className="space-y-1">
                   <div
                     aria-hidden="true"
                     className="h-[50px] w-[66px] rounded-xs border border-line bg-soft"
@@ -191,6 +196,11 @@ export function WizardParamsStep({
             ))}
           </dl>
 
+          {batchCount > 1 ? (
+            <p className={noticeClass("positive")}>
+              这一批会建 {batchCount} 个任务，参数与场景风格都相同。
+            </p>
+          ) : null}
           <p className={HINT_CLASS}>开始执行后参数会写进任务，之后改动不影响已建的任务。</p>
         </div>
       </Panel>

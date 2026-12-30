@@ -11,6 +11,7 @@ import { Icon } from "@/components/ui/icons";
 import { HINT_CLASS, buttonClass, noticeClass } from "@/components/ui/styles";
 import { statusPillTone } from "@/components/ui/task-detail-labels";
 import {
+  TASK_BATCH_PURPOSES,
   TASK_PARAM_DEFAULTS,
   TASK_SCENE_STYLES,
   TASK_SCENE_STYLE_PURPOSES,
@@ -31,7 +32,7 @@ import type { TaskView } from "@/modules/task/service";
 import { RunStep } from "./run-step";
 import { WizardParamsStep } from "./wizard-params-step";
 import { WizardPurposeStep } from "./wizard-purpose-step";
-import type { WizardAsset, WizardDefaults, WizardRule } from "./wizard-types";
+import type { WizardAsset, WizardDefaults, WizardRule, WizardSlots } from "./wizard-types";
 
 /**
  * 新建任务向导（`docs/design/workbench.md` §7.5，`docs/prd/03-tasks.md` MUST 1–5）。
@@ -107,11 +108,11 @@ function TaskDraftWizard({
   const router = useRouter();
   const [step, setStep] = useState<1 | 2>(1);
   const [purpose, setPurpose] = useState<TaskPurpose | null>(initialPurpose ?? null);
-  const [slots, setSlots] = useState<Partial<Record<TaskAssetRole, string>>>(() => {
+  const [slots, setSlots] = useState<WizardSlots>(() => {
     if (!initialPurpose || !initialAssetId) return {};
     const asset = assets.find((item) => item.id === initialAssetId);
     if (!asset || !requiredSlots(initialPurpose).includes(asset.kind)) return {};
-    return { [asset.kind]: asset.id };
+    return { [asset.kind]: [asset.id] };
   });
   const [ratio, setRatio] = useState<TaskRatio>(defaults.ratio);
   const [material, setMaterial] = useState<TaskMaterial>(defaults.material);
@@ -123,24 +124,52 @@ function TaskDraftWizard({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const missing = purpose ? missingSlots(purpose, Object.keys(slots) as TaskAssetRole[]) : [];
+  const filled = Object.entries(slots).flatMap(([role, ids]) =>
+    ids && ids.length > 0 ? [role as TaskAssetRole] : [],
+  );
+  const missing = purpose ? missingSlots(purpose, filled) : [];
   const ready = purpose !== null && missing.length === 0;
   const blockedReason = purpose
     ? `还缺${missing.map(slotLabel).join("与")}`
     : "先选一个用途";
 
+  /** 这次要提交的素材，按槽位顺序排：批量接口按这个顺序建任务。 */
+  const pickedIds = purpose ? requiredSlots(purpose).flatMap((role) => slots[role] ?? []) : [];
+  /** 单槽位用途可以勾多张；贴图合成有两格，一格一张。 */
+  const multiple = purpose !== null && TASK_BATCH_PURPOSES.includes(purpose);
+  /** 勾了不止一张同类素材：走批量接口，建 N 个参数相同的任务（F-04）。 */
+  const batch = multiple && pickedIds.length > 1;
+
   function choosePurpose(next: TaskPurpose) {
     setPurpose(next);
     // 换用途时只保留新用途要的槽位：留着别的格会让人以为已经配齐。
+    // 贴图合成一格只放一张：从可多选的用途带过来的余量截掉，否则槽位卡显示「等 N 张」
+    // 而单条提交只取第一张（同一条目的素材数不该自相矛盾）。
     setSlots((current) => {
-      const kept: Partial<Record<TaskAssetRole, string>> = {};
+      const kept: WizardSlots = {};
+      const single = !TASK_BATCH_PURPOSES.includes(next);
       for (const role of requiredSlots(next)) {
-        const assetId = current[role];
-        if (assetId) kept[role] = assetId;
+        const assetIds = current[role];
+        if (assetIds?.length) kept[role] = single ? assetIds.slice(0, 1) : assetIds;
       }
       return kept;
     });
     setError(null);
+  }
+
+  /**
+   * 勾选素材：单槽位用途可多选（再点一次取消），贴图合成每格只放一张、点了就换。
+   */
+  function pickAsset(role: TaskAssetRole, assetId: string) {
+    setSlots((current) => {
+      const selected = current[role] ?? [];
+      const next = !multiple
+        ? [assetId]
+        : selected.includes(assetId)
+          ? selected.filter((id) => id !== assetId)
+          : [...selected, assetId];
+      return { ...current, [role]: next };
+    });
   }
 
   async function submit() {
@@ -148,22 +177,33 @@ function TaskDraftWizard({
     setSubmitting(true);
     setError(null);
     try {
+      const params = {
+        purpose,
+        ratio,
+        material,
+        outputSize,
+        category,
+        ...(TASK_SCENE_STYLE_PURPOSES.includes(purpose) ? { sceneStyle, surface } : {}),
+        unifyLight,
+      };
+
+      // 勾了多张同类素材：一次提交建 N 个参数相同的任务，成功后退回列表看这批任务。
+      if (batch) {
+        const created = await fetchJson<{ taskIds: string[] }>("/api/tasks/batch", {
+          method: "POST",
+          body: JSON.stringify({ ...params, assetIds: pickedIds }),
+        });
+        router.push(`/tasks?created=${created.taskIds.length}`);
+        return;
+      }
+
       const refs = requiredSlots(purpose).flatMap((role) => {
-        const assetId = slots[role];
+        const assetId = slots[role]?.[0];
         return assetId ? [{ role, assetId }] : [];
       });
       const data = await fetchJson<{ task: TaskView }>("/api/tasks", {
         method: "POST",
-        body: JSON.stringify({
-          purpose,
-          assetIds: refs,
-          ratio,
-          material,
-          outputSize,
-          category,
-          ...(TASK_SCENE_STYLE_PURPOSES.includes(purpose) ? { sceneStyle, surface } : {}),
-          unifyLight,
-        }),
+        body: JSON.stringify({ ...params, assetIds: refs }),
       });
       router.replace(`/tasks/new?task=${data.task.id}`);
     } catch (submitError) {
@@ -186,7 +226,7 @@ function TaskDraftWizard({
           purpose={purpose}
           slots={slots}
           onChoosePurpose={choosePurpose}
-          onPick={(role, assetId) => setSlots((current) => ({ ...current, [role]: assetId }))}
+          onPick={pickAsset}
         />
       ) : (
         <WizardParamsStep
@@ -238,7 +278,7 @@ function TaskDraftWizard({
               onClick={() => setStep(2)}
               data-testid="wizard-next"
             >
-              下一步
+              {multiple && pickedIds.length > 0 ? `下一步（已选 ${pickedIds.length} 张）` : "下一步"}
             </button>
           ) : (
             <button
@@ -249,7 +289,7 @@ function TaskDraftWizard({
               data-testid="wizard-submit"
             >
               <Icon name="play" className="h-4 w-4" />
-              {submitting ? "正在创建…" : "开始执行"}
+              {submitting ? "正在创建…" : batch ? `创建 ${pickedIds.length} 个任务` : "开始执行"}
             </button>
           )}
           {step === 1 && !ready ? <p className={HINT_CLASS}>{blockedReason}</p> : null}

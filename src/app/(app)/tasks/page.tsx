@@ -1,4 +1,5 @@
 import { EmptyState } from "@/components/ui/EmptyState";
+import { noticeClass } from "@/components/ui/styles";
 import { TaskCard } from "@/components/tasks/task-card";
 import { TaskFilters } from "@/components/tasks/task-filters";
 import { firstValues } from "@/lib/search-params";
@@ -24,6 +25,9 @@ export default async function TasksPage({
     ? params.status
     : "";
   const q = params.q ?? "";
+  /** 批量提交（F-04）建完任务后回到这里：`?created=N` 只用来提示一次，不进筛选条件。 */
+  const created = Number(params.created ?? "");
+  const createdCount = Number.isInteger(created) && created > 0 ? created : 0;
 
   const parsed = listTasksQuerySchema.safeParse({
     ...(q ? { q } : {}),
@@ -35,6 +39,12 @@ export default async function TasksPage({
   return (
     <div className="space-y-4">
       <h1 className="sr-only">任务</h1>
+
+      {createdCount > 0 ? (
+        <p className={noticeClass("positive")} data-testid="tasks-created-notice">
+          已建 {createdCount} 个任务
+        </p>
+      ) : null}
 
       <TaskFilters q={q} status={status} />
 

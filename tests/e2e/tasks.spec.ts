@@ -287,8 +287,12 @@ test("AC-2 素材槽位按用途判定，配不齐时下一步禁用并写明缺
     await expect(next).toBeEnabled();
 
     // 生成场景 = 图案源图，第 2 步才有场景风格。
+    // 换用途时图案源图这一格沿用上一用途的选择，不必再勾一次：多选下再点一次是取消勾选。
     await choosePurpose(page, "生成场景");
-    await pickAsset(page, motif.name);
+    await expect(page.getByRole("button", { name: motif.name })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await page.getByTestId("wizard-next").click();
     await expect(page.getByRole("button", { name: "奶油原木" })).toBeVisible();
 
@@ -397,6 +401,165 @@ test("AC-F06-5 白底任务的详情页没有承载物行，品类照常显示",
     await expect(panel).toContainText("洗衣机垫");
     await expect(panel).not.toContainText("承载物");
     await page.screenshot({ path: path.join(shots, "tasks-detail-white.png"), fullPage: true });
+  } finally {
+    await dropData(page.request, suffix, uploaded);
+  }
+});
+
+test("AC-F04-4 勾三张图案源图一次建三个任务，列表新增三张卡且参数一致", async ({ page }) => {
+  const suffix = `F04-${Date.now()}`;
+  const uploaded: UploadedAsset[] = [];
+
+  try {
+    // 三张素材名字必须能区分：按无障碍名勾选，同名会让「勾了哪张」变得不可断言。
+    const motifs = [
+      await uploadAsset(page.request, `${suffix}-a`, "motif"),
+      await uploadAsset(page.request, `${suffix}-b`, "motif"),
+      await uploadAsset(page.request, `${suffix}-c`, "motif"),
+    ];
+    uploaded.push(...motifs);
+
+    await page.goto("/tasks/new");
+    await choosePurpose(page, "生成场景");
+
+    // 生成场景只有一格图案源图，这一格可多选：三张都勾上，按钮上要报出已选张数。
+    for (const motif of motifs) await pickAsset(page, motif.name);
+    const next = page.getByTestId("wizard-next");
+    await expect(next).toContainText("已选 3 张");
+    await page.screenshot({ path: path.join(shots, "tasks-batch-step-1.png"), fullPage: true });
+
+    await next.click();
+
+    // 第 2 步：整批共用一组参数，摘要里先说清这一批会建几个任务。
+    await expect(page.getByText("这一批会建 3 个任务，参数与场景风格都相同。")).toBeVisible();
+    await page.getByRole("button", { name: "4K", exact: true }).click();
+    await page.getByRole("button", { name: "ins 简约", exact: true }).click();
+    await expect(page.getByRole("button", { name: "4K", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page.getByRole("button", { name: "ins 简约", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await page.screenshot({ path: path.join(shots, "tasks-batch-step-2.png"), fullPage: true });
+
+    const submit = page.getByTestId("wizard-submit");
+    await expect(submit).toHaveText("创建 3 个任务");
+    await submit.click();
+
+    // 批量提交建完直接回列表（不再进单条的「执行」步骤）。
+    await expect(page).toHaveURL(/\/tasks\?created=3$/);
+
+    const cards = page.getByRole("listitem").filter({ hasText: suffix });
+    await expect(cards).toHaveCount(3);
+    for (const motif of motifs) {
+      const card = page.getByRole("listitem").filter({ hasText: motif.name });
+      await expect(card).toHaveCount(1);
+      // 卡片上的参数行是 `比例 · 材质 · 输出尺寸`：整批共用同一组值。
+      await expect(card).toContainText("4:3 · TPU · 4K");
+    }
+    await page.screenshot({ path: path.join(shots, "tasks-batch-list.png"), fullPage: true });
+
+    // 库里也必须是三条各自独立的任务：场景风格卡片上不显示，只有查库才能证明它落对了。
+    const rows = await withPool(async (pool) => {
+      const result = await pool.query(
+        `SELECT "title", "ratio", "material", "output_size", "scene_style" FROM "task" WHERE "title" LIKE $1`,
+        [`%${suffix}%`],
+      );
+      // 列名是库里的下划线写法（prisma 的 @map），这里按库断而不是按接口断。
+      return result.rows as {
+        title: string;
+        ratio: string;
+        material: string;
+        output_size: string;
+        scene_style: string | null;
+      }[];
+    });
+    expect(rows).toHaveLength(3);
+    expect(rows.map((row) => row.title).sort()).toEqual(
+      motifs.map((motif) => `生成场景 · ${motif.name}`).sort(),
+    );
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        ratio: "4:3",
+        material: "TPU",
+        output_size: "4K",
+        scene_style: "ins 简约",
+      });
+    }
+  } finally {
+    await dropData(page.request, suffix, uploaded);
+  }
+});
+
+test("AC-F04-5 批量提交后列表页提示已建三个任务，换筛选后提示消失", async ({ page }) => {
+  const suffix = `F04N-${Date.now()}`;
+  const uploaded: UploadedAsset[] = [];
+
+  try {
+    const motifs = [
+      await uploadAsset(page.request, `${suffix}-a`, "motif"),
+      await uploadAsset(page.request, `${suffix}-b`, "motif"),
+      await uploadAsset(page.request, `${suffix}-c`, "motif"),
+    ];
+    uploaded.push(...motifs);
+
+    await page.goto("/tasks/new");
+    await choosePurpose(page, "生成场景");
+    for (const motif of motifs) await pickAsset(page, motif.name);
+    await page.getByTestId("wizard-next").click();
+    await page.getByTestId("wizard-submit").click();
+
+    // 提示是这次跳转的交接信息：条数与真正建出来的任务数一致，不写死。
+    const notice = page.getByTestId("tasks-created-notice");
+    await expect(notice).toHaveText("已建 3 个任务");
+    await expect(page.getByRole("listitem").filter({ hasText: suffix })).toHaveCount(3);
+    const listed = await page.getByTestId("task-list").getByRole("listitem").count();
+    await expect(page.getByTestId("task-count")).toHaveText(`${listed} 个任务`);
+    await page.screenshot({ path: path.join(shots, "tasks-batch-notice.png"), fullPage: true });
+
+    // 换一次筛选就该回到干净列表：提示只属于刚提交完的那一次跳转。
+    await page.getByRole("link", { name: "全部" }).click();
+    await expect(page).toHaveURL(/\/tasks$/);
+    await expect(notice).toHaveCount(0);
+  } finally {
+    await dropData(page.request, suffix, uploaded);
+  }
+});
+
+test("AC-F04 多选后切到贴图合成，每格只留第一张素材", async ({ page }) => {
+  const suffix = `F04S-${Date.now()}`;
+  const uploaded: UploadedAsset[] = [];
+
+  try {
+    const motifs = [
+      await uploadAsset(page.request, `${suffix}-a`, "motif"),
+      await uploadAsset(page.request, `${suffix}-b`, "motif"),
+      await uploadAsset(page.request, `${suffix}-c`, "motif"),
+    ];
+    uploaded.push(...motifs);
+
+    await page.goto("/tasks/new");
+    await choosePurpose(page, "四方连续");
+    for (const motif of motifs) await pickAsset(page, motif.name);
+    await expect(page.getByTestId("wizard-next")).toContainText("已选 3 张");
+
+    // 贴图合成一格只放一张：从可多选的用途带过来的余量要截掉，只留第一张。
+    // 不截的话槽位卡会写「等 3 张」、摘要列三个名字，而单条提交只挂第一张。
+    await choosePurpose(page, "贴图合成");
+    await expect(page.getByRole("button", { name: motifs[0].name })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    for (const motif of motifs.slice(1)) {
+      await expect(page.getByRole("button", { name: motif.name })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+    }
+    await expect(page.getByText("等 3 张")).toHaveCount(0);
+    await expect(page.getByTestId("wizard-next")).toHaveText("下一步");
   } finally {
     await dropData(page.request, suffix, uploaded);
   }

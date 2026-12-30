@@ -98,6 +98,7 @@
 | --- | --- | --- |
 | GET | `/api/tasks?q=&status=` | 任务列表，`q` 匹配标题与风格 |
 | POST | `/api/tasks` | 创建任务：`{ purpose, assetIds: { role, assetId }[], ratio, material, outputSize, sceneStyle, unifyLight }` |
+| POST | `/api/tasks/batch` | 批量创建：`{ purpose, assetIds: string[], ratio, material, outputSize, category, sceneStyle?, surface?, unifyLight }`，一张素材一个任务、参数整组复制；`assetIds` 去重后 1–12 张；`purpose` 只收 `white` / `seamless` / `scene`（贴图合成两个槽位的组合口径未定） |
 | GET | `/api/tasks/[id]` | 任务详情：素材来源、参数、最近一次执行、成品图、自检、评审、配套文案 |
 | PATCH | `/api/tasks/[id]` | 继续配置：只允许改 `draft` 任务的参数与槽位 |
 | POST | `/api/tasks/[id]/approve` | 仍然通过 / 通过并完成：`review` → `done` |

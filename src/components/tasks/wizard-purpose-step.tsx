@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { KIND_TAG_CLASS, buttonClass, noticeClass } from "@/components/ui/styles";
 import {
+  TASK_BATCH_PURPOSES,
   TASK_PURPOSES,
   TASK_PURPOSE_DESCRIPTIONS,
   TASK_PURPOSE_LABELS,
@@ -16,7 +17,7 @@ import {
 import { requiredSlots, slotLabel } from "@/modules/task/slots";
 
 import { thumbnailStyle } from "./task-thumbnail";
-import type { WizardAsset, WizardRule } from "./wizard-types";
+import type { WizardAsset, WizardRule, WizardSlots } from "./wizard-types";
 
 /**
  * 向导第一步：明确用途 → 配素材（`docs/design/workbench.md` §7.5）。
@@ -35,7 +36,7 @@ export interface WizardPurposeStepProps {
   assets: readonly WizardAsset[];
   rules: readonly WizardRule[];
   purpose: TaskPurpose | null;
-  slots: Partial<Record<TaskAssetRole, string>>;
+  slots: WizardSlots;
   onChoosePurpose: (purpose: TaskPurpose) => void;
   onPick: (role: TaskAssetRole, assetId: string) => void;
 }
@@ -49,6 +50,8 @@ export function WizardPurposeStep({
   onPick,
 }: WizardPurposeStepProps) {
   const onRules = rules.filter((rule) => rule.on).map((rule) => rule.label);
+  /** 单槽位用途可以勾多张：一次提交建 N 个任务（F-04）；贴图合成每格只放一张。 */
+  const multiple = purpose !== null && TASK_BATCH_PURPOSES.includes(purpose);
 
   return (
     <div className="space-y-6">
@@ -105,7 +108,11 @@ export function WizardPurposeStep({
             <h2 className="text-heading font-semibold text-ink">上传素材</h2>
             <div className="grid gap-2.5 min-[720px]:grid-cols-2">
               {requiredSlots(purpose).map((role) => {
-                const asset = assets.find((item) => item.id === slots[role]);
+                const chosen = (slots[role] ?? []).flatMap((id) => {
+                  const item = assets.find((asset) => asset.id === id);
+                  return item ? [item] : [];
+                });
+                const asset = chosen[0];
                 return (
                   <div
                     key={role}
@@ -122,7 +129,13 @@ export function WizardPurposeStep({
                     <div className="min-w-0 space-y-0.5">
                       <p className="text-label font-semibold text-ink">{slotLabel(role)}</p>
                       <p className="text-caption text-ink-tertiary">
-                        {asset ? asset.name : "未选择 · 在下方素材中选一张"}
+                        {asset
+                          ? chosen.length > 1
+                            ? `${asset.name} 等 ${chosen.length} 张`
+                            : asset.name
+                          : multiple
+                            ? "未选择 · 在下方素材中勾选，可多张"
+                            : "未选择 · 在下方素材中选一张"}
                       </p>
                     </div>
                   </div>
@@ -136,7 +149,10 @@ export function WizardPurposeStep({
               const options = assets.filter((asset) => asset.kind === role);
               return (
                 <div key={role} className="space-y-2">
-                  <p className="text-footnote font-medium text-ink-secondary">选择{slotLabel(role)}</p>
+                  <p className="text-footnote font-medium text-ink-secondary">
+                    选择{slotLabel(role)}
+                    {multiple ? "（可多张）" : ""}
+                  </p>
                   {options.length === 0 ? (
                     <EmptyState
                       message={`还没有${slotLabel(role)}`}
@@ -150,7 +166,7 @@ export function WizardPurposeStep({
                   ) : (
                     <ul className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2">
                       {options.map((asset) => {
-                        const selected = slots[role] === asset.id;
+                        const selected = (slots[role] ?? []).includes(asset.id);
                         return (
                           <li key={asset.id}>
                             <button
