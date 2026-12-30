@@ -67,8 +67,11 @@ export function assertAssetUploadType(mimeType: AssetMimeType | null): asserts m
   });
 }
 
-/** 字节数转成一位小数的 MB，用于提示文案与元信息。 */
+/** 体积展示：不足 1MB 显示 KB 整数（如 `18KB`），之上维持一位小数的 MB；不出现 `0MB`。 */
 export function formatMegabytes(bytes: number): string {
+  const kilobytes = Math.round(bytes / 1024);
+  if (kilobytes < 1024) return `${kilobytes}KB`;
+
   const megabytes = bytes / (1024 * 1024);
   return `${megabytes >= 10 ? Math.round(megabytes) : Math.round(megabytes * 10) / 10}MB`;
 }

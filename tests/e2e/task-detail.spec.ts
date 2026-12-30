@@ -491,6 +491,54 @@ test.describe("任务详情", () => {
     }
   });
 
+  test("AC-2 任务 done 但文案生成失败：详情页显示失败原因与「重新生成」，点它重走 POST", async ({
+    page,
+    request,
+  }) => {
+    await loginInBrowser(page);
+    const created = await createSeamlessTask(request, "copy-failed", "TPU");
+    const failure = "文案网关的输出缺少这几块：productNames";
+    try {
+      // 断在「任务刚完成、自动文案已失败」那一刻：任务 done，copy_job 留了一条失败原因。
+      await withDb(async (client) => {
+        await client.query(`UPDATE "task" SET status = 'done', updated_at = now() WHERE id = $1`, [
+          created.task.id,
+        ]);
+        await client.query(
+          `INSERT INTO "copy_job" (task_id, status, error, requested_at, finished_at)
+           VALUES ($1, 'failed', $2::jsonb, now(), now())`,
+          [
+            created.task.id,
+            JSON.stringify({
+              code: "COPY_GENERATE_FAILED",
+              message: failure,
+              at: new Date().toISOString(),
+            }),
+          ],
+        );
+      });
+
+      await openDetailFromList(page, created.task.id, created.task.title);
+
+      // 失败原因与下一步写出来，不再显示空态句（PRD MUST 6）。
+      const panel = page.getByTestId("copy-panel");
+      await expect(panel).toContainText(failure);
+      await expect(page.getByTestId("copy-failed")).toBeVisible();
+      await expect(panel).not.toContainText("还没有配套文案");
+      const regenerate = page.getByTestId("generate-copy");
+      await expect(regenerate, "失败后给重新生成入口").toHaveText("重新生成");
+
+      // 点重新生成走现有 POST /api/tasks/[id]/copy-doc，worker 用 mock 文案补齐四块。
+      await regenerate.click();
+      await expect(page.getByTestId("toast")).toContainText("已开始生成文案");
+      await expect(page.getByTestId("copy-blocks")).toBeVisible({ timeout: 40000 });
+      await expect(page.getByTestId("generate-copy"), "文案出来之后按钮就该收起").toHaveCount(0);
+      await expect(page.getByTestId("copy-panel")).toContainText("复制全部");
+    } finally {
+      await dropTask(request, created);
+    }
+  });
+
   test("AC-05-5 按建议重做后详情页跟上新一轮：进度条出现，成品图换成新一轮那张", async ({
     page,
     request,

@@ -189,3 +189,18 @@ test("AC-D-7 弹窗宽度由调用方选档，不被基类覆盖", async ({ page
   // max-w-xl = 36rem = 576px
   expect(Math.round(gatewayDialog?.width ?? 0), "网关弹窗宽度").toBe(576);
 });
+
+test("AC-3 站点图标可访问：/icon.svg 返回 200，页面带 icon 链接", async ({ page, request }) => {
+  // 图标是公开资源：没登录也要拿得到，否则登录页与浏览器标签会 404。
+  const response = await request.get("/icon.svg");
+  expect(response.status()).toBe(200);
+  expect(response.headers()["content-type"]).toContain("image/svg+xml");
+  const svg = await response.text();
+  expect(svg).toContain("<svg");
+  expect(svg.toLowerCase()).toContain("#d63a2c");
+
+  // 页面 head 里的 icon 链接让浏览器直接请求 /icon.svg，不再回退到 /favicon.ico。
+  await loginAt(page, 1280, 900);
+  await page.goto("/workbench");
+  await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute("href", /icon\.svg/);
+});

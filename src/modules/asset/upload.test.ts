@@ -97,8 +97,20 @@ describe("assertAssetUploadType", () => {
 });
 
 describe("formatMegabytes", () => {
-  it("小于 10MB 保留一位小数，否则取整", () => {
+  it("不足 1MB 显示 KB 整数（AC-1）", () => {
+    expect(formatMegabytes(18 * 1024)).toBe("18KB");
+    expect(formatMegabytes(120 * 1024)).toBe("120KB");
+  });
+
+  it("不足 1KB 也给出 KB，不出现 0MB", () => {
+    expect(formatMegabytes(0)).not.toContain("0MB");
+    expect(formatMegabytes(512)).toBe("1KB");
+  });
+
+  it("1MB 及以上维持 MB 写法（AC-1）", () => {
     expect(formatMegabytes(1024 * 1024)).toBe("1MB");
+    expect(formatMegabytes(1024 * 1024 - 1)).toBe("1MB");
+    expect(formatMegabytes(1.5 * 1024 * 1024)).toBe("1.5MB");
     expect(formatMegabytes(1024 * 1024 * 1.55)).toBe("1.6MB");
     expect(formatMegabytes(MAX_ASSET_BYTES)).toBe("20MB");
   });
