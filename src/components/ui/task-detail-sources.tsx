@@ -7,6 +7,7 @@
 import { Panel } from "@/components/ui/Panel";
 import { KIND_TAG_CLASS } from "@/components/ui/styles";
 import { ASSET_KIND_LABELS } from "@/modules/asset/schema";
+import { outputSizeLabelOf } from "@/modules/pipeline/paths";
 import type { TaskView } from "@/modules/task/service";
 
 const EMPTY = "—";
@@ -19,7 +20,7 @@ export function TaskDetailSources({ task }: TaskDetailSourcesProps) {
   const params: { label: string; value: string }[] = [
     { label: "比例", value: task.ratio ?? EMPTY },
     { label: "材质质感", value: task.material ?? EMPTY },
-    { label: "输出尺寸", value: task.outputSize ?? EMPTY },
+    { label: "输出尺寸", value: task.outputSize ? outputSizeLabelOf(task.outputSize) : EMPTY },
     { label: "场景风格", value: task.sceneStyle ?? EMPTY },
     {
       label: "统一光影",

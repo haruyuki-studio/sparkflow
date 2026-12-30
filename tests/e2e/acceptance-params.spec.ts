@@ -34,6 +34,12 @@ import {
 const RATIOS = ["4:3", "3:4", "1:1"] as const;
 const MATERIALS = ["TPU", "复合布", "仿布", "棉麻"] as const;
 const OUTPUT_SIZES = ["8K", "4K", "2K"] as const;
+/** F-03：档位名与成品长边，详情「参数」把两者一起显示。 */
+const SIZE_EDGES: Record<(typeof OUTPUT_SIZES)[number], number> = {
+  "8K": 8192,
+  "4K": 4096,
+  "2K": 2048,
+};
 const SCENE_STYLES = ["奶油原木", "ins 简约", "复古法式", "原木日式"] as const;
 
 test.beforeEach(async ({ page }) => {
@@ -83,6 +89,9 @@ test("C06 输出尺寸三档都在选择项里，提交后详情「参数」回�
     for (const size of OUTPUT_SIZES) {
       await expect(page.getByRole("button", { name: size, exact: true })).toBeVisible();
     }
+    // F-03：档位名下面写明对应的成品长边，并说明超出上游上限的部分是上采样、不增加细节。
+    await expect(page.getByText("8K = 长边 8192")).toBeVisible();
+    await expect(page.getByText(/上采样，只补像素、不增加细节/)).toBeVisible();
     await pickParam(page, "4K");
     await pickParam(page, "2K");
 
@@ -96,7 +105,7 @@ test("C06 输出尺寸三档都在选择项里，提交后详情「参数」回�
       });
       await page.goto(`/tasks/${task.id}`);
       await expect(page.getByTestId("param-panel")).toBeVisible();
-      expect(await paramOf(page, "输出尺寸")).toBe(size);
+      expect(await paramOf(page, "输出尺寸")).toBe(`${size}（长边 ${SIZE_EDGES[size]}）`);
       expect((await readTask(page.request, task.id)).task.outputSize).toBe(size);
     }
   } finally {

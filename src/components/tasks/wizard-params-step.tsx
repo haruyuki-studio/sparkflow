@@ -3,6 +3,7 @@
 import { Panel } from "@/components/ui/Panel";
 import { Switch } from "@/components/ui/Switch";
 import { HINT_CLASS, LABEL_CLASS, chipClass } from "@/components/ui/styles";
+import { outputEdgeOf, UPSTREAM_MAX_EDGE } from "@/modules/pipeline/paths";
 import {
   TASK_MATERIALS,
   TASK_OUTPUT_SIZES,
@@ -21,6 +22,14 @@ import { buildTaskSummaryRows } from "@/modules/task/summary";
 
 import { thumbnailStyle } from "./task-thumbnail";
 import type { WizardAsset } from "./wizard-types";
+
+/**
+ * 输出尺寸的提示：档位名对应的成品长边，超出上游上限的那部分是上采样。
+ * 文案由常量拼出来，改了 `OUTPUT_SIZE_EDGES` 或 `UPSTREAM_MAX_EDGE` 这里跟着变。
+ */
+const OUTPUT_SIZE_HINT = `${TASK_OUTPUT_SIZES.map(
+  (size) => `${size} = 长边 ${outputEdgeOf(size)}`,
+).join("、")}；超出上游上限 ${UPSTREAM_MAX_EDGE} 的部分为上采样，只补像素、不增加细节`;
 
 /**
  * 向导第二步：确认参数（`docs/design/workbench.md` §7.5）。
@@ -50,11 +59,14 @@ function ParamChips<T extends string>({
   options,
   value,
   onChange,
+  hint,
 }: {
   label: string;
   options: readonly T[];
   value: T;
   onChange: (value: T) => void;
+  /** 选项下面的一行说明，缺省就不显示。 */
+  hint?: string;
 }) {
   return (
     <div className="space-y-1.5">
@@ -72,6 +84,7 @@ function ParamChips<T extends string>({
           </button>
         ))}
       </div>
+      {hint ? <p className={HINT_CLASS}>{hint}</p> : null}
     </div>
   );
 }
@@ -112,7 +125,13 @@ export function WizardParamsStep({
         <div className="space-y-4">
           <ParamChips label="比例" options={TASK_RATIOS} value={ratio} onChange={onRatio} />
           <ParamChips label="材质质感" options={TASK_MATERIALS} value={material} onChange={onMaterial} />
-          <ParamChips label="输出尺寸" options={TASK_OUTPUT_SIZES} value={outputSize} onChange={onOutputSize} />
+          <ParamChips
+            label="输出尺寸"
+            options={TASK_OUTPUT_SIZES}
+            value={outputSize}
+            onChange={onOutputSize}
+            hint={OUTPUT_SIZE_HINT}
+          />
           {hasSceneStyle ? (
             <ParamChips label="场景风格" options={TASK_SCENE_STYLES} value={sceneStyle} onChange={onSceneStyle} />
           ) : null}

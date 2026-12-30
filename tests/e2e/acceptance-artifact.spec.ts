@@ -18,11 +18,14 @@ import {
  * 用例把成品图取回来交给 sharp 解一遍，读到的像素才算数（`src/modules/pipeline/paths.ts` 的档位换算）。
  */
 
-/** 档位与比例换算出的成品图像素（长边取档位，短边按比例取整到 32）。 */
+/**
+ * 档位与比例换算出的成品图像素（长边取档位，短边按比例取整到 32）。
+ * 8K 的 8192 超出上游单边上限 4096，超出部分是落盘前上采样出来的（F-03）。
+ */
 const SIZE_CASES = [
-  { outputSize: "8K", ratio: "4:3", width: 4096, height: 3072 },
-  { outputSize: "8K", ratio: "3:4", width: 3072, height: 4096 },
-  { outputSize: "4K", ratio: "4:3", width: 3072, height: 2304 },
+  { outputSize: "8K", ratio: "4:3", width: 8192, height: 6144 },
+  { outputSize: "8K", ratio: "3:4", width: 6144, height: 8192 },
+  { outputSize: "4K", ratio: "4:3", width: 4096, height: 3072 },
   { outputSize: "2K", ratio: "4:3", width: 2048, height: 1536 },
 ] as const;
 

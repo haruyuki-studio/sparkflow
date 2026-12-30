@@ -58,14 +58,14 @@ export interface PurposePath {
 }
 
 /**
- * 输出尺寸档位对应的长边像素。
+ * 输出尺寸档位对应的**成品目标长边**（F-03）。
  *
- * 8K 在这里是档位名：上游单边上限 4096（mock 与真实网关都按这个上限出图），所以 8K 取满
- * 4096，4K / 2K 按 3/4、1/2 递减，三档选出来的成品在像素上确实不同。
+ * 8192 是成品像素，不是上游能力：上游单边上限见 `UPSTREAM_MAX_EDGE`（4096），
+ * 超出上限的部分在落盘前用本地上采样补齐（`resize.ts`）。放大只补像素、不增加细节。
  */
 const OUTPUT_SIZE_EDGES: Record<TaskOutputSize, number> = {
-  "8K": 4096,
-  "4K": 3072,
+  "8K": 8192,
+  "4K": 4096,
   "2K": 2048,
 };
 
@@ -79,31 +79,77 @@ const RATIO_FACTORS: Record<TaskRatio, readonly [number, number]> = {
 /** 上游只接受 32 步进的像素尺寸，单边取值区间与提取链路的尺寸推导一致。 */
 const SIZE_STEP = 32;
 const MIN_EDGE = 512;
-const MAX_EDGE = 4096;
+/** 请求上游时的单边上限：mock 与真实网关都按这个上限出图。 */
+export const UPSTREAM_MAX_EDGE = 4096;
+/** 成品单边上限：8K 档位的长边，也是上采样之后的最大边长。 */
+export const OUTPUT_MAX_EDGE = 8192;
 
 /** `1024x1024` 这种直接写像素的输出尺寸：按原样转发，e2e 用例造的数据仍走这条路。 */
 const PIXELS_PATTERN = /^\s*(\d+)\s*[x×]\s*(\d+)\s*$/;
 
-function clampEdge(value: number): number {
-  return Math.min(MAX_EDGE, Math.max(MIN_EDGE, value));
+/** 档位 → 成品目标长边；没登记过的档位返回 null（不猜一个尺寸）。 */
+export function outputEdgeOf(outputSize: string): number | null {
+  return OUTPUT_SIZE_EDGES[outputSize as TaskOutputSize] ?? null;
+}
+
+function clampEdge(value: number, max: number): number {
+  return Math.min(max, Math.max(MIN_EDGE, value));
+}
+
+/** 短边按比例算出来并走 `SIZE_STEP` 步进，再按 `max` 截断。 */
+function shortEdgeOf(longEdge: number, wide: number, tall: number, max: number): number {
+  return clampEdge(
+    Math.round((longEdge * Math.min(wide, tall)) / Math.max(wide, tall) / SIZE_STEP) * SIZE_STEP,
+    max,
+  );
 }
 
 /**
- * 比例 + 输出尺寸 → 上游认的 `宽x高`。
+ * 比例 + 输出尺寸 → 请求上游时用的 `宽x高`。
  *
- * 长边按档位取，短边按比例算出来后走 `SIZE_STEP` 步进；任一项不是登记过的取值就返回
- * null，让上游用自己的默认尺寸，而不是瞎猜一个尺寸出来。
+ * 长边按档位取、但不超过上游单边上限（8K 档位取满 4096）；短边按比例算出来后走 `SIZE_STEP`
+ * 步进；任一项不是登记过的取值就返回 null，让上游用自己的默认尺寸，而不是瞎猜一个尺寸出来。
  */
 export function pixelSizeOf(ratio: string, outputSize: string): string | null {
   const factors = RATIO_FACTORS[ratio as TaskRatio];
-  const longEdge = OUTPUT_SIZE_EDGES[outputSize as TaskOutputSize];
+  const edge = outputEdgeOf(outputSize);
+  if (!factors || !edge) return null;
+
+  const [wide, tall] = factors;
+  const longEdge = Math.min(edge, UPSTREAM_MAX_EDGE);
+  const shortEdge = shortEdgeOf(longEdge, wide, tall, UPSTREAM_MAX_EDGE);
+  return wide >= tall ? `${longEdge}x${shortEdge}` : `${shortEdge}x${longEdge}`;
+}
+
+/**
+ * 比例 + 输出尺寸 → 成品目标像素（F-03）：档位长边 × 比例算出的短边。
+ *
+ * 输出尺寸直接写像素时就是那几个像素；比例或档位没登记过返回 null，
+ * 成品按上游返回的像素原样落盘，不猜一个尺寸。与 `pixelSizeOf` 的分工是
+ * 「请求上游」和「交付成品」两个口径，8K 档位在上游只有 4096、成品要 8192。
+ */
+export function outputPixelsOf(
+  ratio: string,
+  outputSize: string,
+): { readonly width: number; readonly height: number } | null {
+  const explicit = PIXELS_PATTERN.exec(outputSize);
+  if (explicit) {
+    return { width: Number(explicit[1]), height: Number(explicit[2]) };
+  }
+
+  const factors = RATIO_FACTORS[ratio as TaskRatio];
+  const longEdge = outputEdgeOf(outputSize);
   if (!factors || !longEdge) return null;
 
   const [wide, tall] = factors;
-  const shortEdge = clampEdge(
-    Math.round((longEdge * Math.min(wide, tall)) / Math.max(wide, tall) / SIZE_STEP) * SIZE_STEP,
-  );
-  return wide >= tall ? `${longEdge}x${shortEdge}` : `${shortEdge}x${longEdge}`;
+  const shortEdge = shortEdgeOf(longEdge, wide, tall, OUTPUT_MAX_EDGE);
+  return wide >= tall ? { width: longEdge, height: shortEdge } : { width: shortEdge, height: longEdge };
+}
+
+/** 档位名与成品长边的对照文案，界面回读用（`8K（长边 8192）`）。 */
+export function outputSizeLabelOf(outputSize: string): string {
+  const edge = outputEdgeOf(outputSize);
+  return edge === null ? outputSize : `${outputSize}（长边 ${edge}）`;
 }
 
 /**

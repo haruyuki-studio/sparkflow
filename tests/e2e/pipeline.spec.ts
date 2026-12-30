@@ -77,7 +77,7 @@ async function withDb<T>(run: (client: pg.Client) => Promise<T>): Promise<T> {
  * 校验整组素材，少一份就当场失败，所以两个槽位都要有可解码的文件。
  * `material` 同时是给上游的参数与 mock 脚本标记的载体。
  */
-async function seedComposeTask(material: string): Promise<string> {
+async function seedComposeTask(material: string, outputSize = "1024x1024"): Promise<string> {
   const taskId = randomUUID();
   const slots = [
     { role: "motif", kind: "motif", name: "亚麻纹样", fileName: "e2e-motif.png", color: { r: 120, g: 90, b: 60 } },
@@ -105,7 +105,7 @@ async function seedComposeTask(material: string): Promise<string> {
       `INSERT INTO "task"
          (id, title, purpose, status, ratio, material, output_size, scene_style, unify_light, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())`,
-      [taskId, "亚麻桌布贴图", "compose", "draft", "4:3", material, "1024x1024", null, true],
+      [taskId, "亚麻桌布贴图", "compose", "draft", "4:3", material, outputSize, null, true],
     );
 
     for (const asset of assets) {
@@ -278,6 +278,43 @@ test("AC-04-7 未登录读不到成品图", async ({ request }) => {
   } finally {
     await anonymous.dispose();
   }
+});
+
+test("AC-F03-3 8K 任务把上游 4096×3072 的结果上采样到 8192×6144 再落盘", async ({ request }) => {
+  const taskId = await seedComposeTask("亚麻", "8K");
+
+  const start = await request.post(`/api/tasks/${taskId}/runs`);
+  expect(start.status(), "发起执行").toBe(202);
+  const { run } = await watchRun(request, taskId, { timeoutMs: 60_000 });
+
+  expect(run.status).toBe("done");
+  expect(run.artifact, "成功的执行应当有成品图").not.toBeNull();
+  expect(run.artifact!.mimeType).toBe("image/png");
+  // mock 按上游上限出 4096×3072，成品落盘前放大到 8K 档位，落库的宽高记最终像素。
+  expect([run.artifact!.width, run.artifact!.height]).toEqual([8192, 6144]);
+
+  // 落盘的确实是这组像素：取回文件交给 sharp 解一遍。
+  const image = await request.get(run.artifact!.url);
+  expect(image.status()).toBe(200);
+  expect(image.headers()["content-type"]).toContain("image/png");
+  const meta = await sharp(await image.body()).metadata();
+  expect([meta.width, meta.height]).toEqual([8192, 6144]);
+});
+
+test("AC-F03-4 2K 任务成品长边就是 2048，不做放大", async ({ request }) => {
+  const taskId = await seedComposeTask("亚麻", "2K");
+
+  const start = await request.post(`/api/tasks/${taskId}/runs`);
+  expect(start.status(), "发起执行").toBe(202);
+  const { run } = await watchRun(request, taskId);
+
+  expect(run.status).toBe("done");
+  expect(run.artifact, "成功的执行应当有成品图").not.toBeNull();
+  expect([run.artifact!.width, run.artifact!.height]).toEqual([2048, 1536]);
+
+  const image = await request.get(run.artifact!.url);
+  const meta = await sharp(await image.body()).metadata();
+  expect(Math.max(meta.width!, meta.height!)).toBe(2048);
 });
 
 test("MKACG-1086 AC-2 额度封顶的 429：向导与任务详情都显示额度文案，不指向请求参数", async ({
