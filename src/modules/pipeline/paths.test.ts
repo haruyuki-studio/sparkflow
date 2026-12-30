@@ -217,3 +217,14 @@ describe("成品目标像素与上游上限（F-03）", () => {
     expect(outputSizeLabelOf("1024x1024")).toBe("1024x1024");
   });
 });
+
+describe("像素直写尺寸的推导（F-08）", () => {
+  it("AC-F08-2 像素直写原样进输出规格，宽 1024 高 1536", () => {
+    const spec = outputSpecOf({ ratio: "4:3", material: "TPU", outputSize: "1024x1536" });
+
+    expect(spec.outputSize).toBe("1024x1536");
+    expect(spec.size).toBe("1024x1536");
+    expect(spec.size?.split("x").map(Number)).toEqual([1024, 1536]);
+    expect(outputPixelsOf("4:3", "1024x1536")).toEqual({ width: 1024, height: 1536 });
+  });
+});

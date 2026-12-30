@@ -16,10 +16,10 @@ import {
   TASK_SCENE_STYLES,
   TASK_SCENE_STYLE_PURPOSES,
   TASK_STEPS,
+  taskOutputSizeSchema,
   type TaskAssetRole,
   type TaskCategory,
   type TaskMaterial,
-  type TaskOutputSize,
   type TaskPurpose,
   type TaskRatio,
   type TaskSceneStyle,
@@ -116,7 +116,9 @@ function TaskDraftWizard({
   });
   const [ratio, setRatio] = useState<TaskRatio>(defaults.ratio);
   const [material, setMaterial] = useState<TaskMaterial>(defaults.material);
-  const [outputSize, setOutputSize] = useState<TaskOutputSize>(defaults.outputSize);
+  const [outputSize, setOutputSize] = useState<string>(defaults.outputSize);
+  /** 输出尺寸不合规时在输入框下面原位提示（F-08）。 */
+  const [outputSizeError, setOutputSizeError] = useState<string | null>(null);
   const [sceneStyle, setSceneStyle] = useState<TaskSceneStyle>(TASK_SCENE_STYLES[0]);
   const [category, setCategory] = useState<TaskCategory>(TASK_PARAM_DEFAULTS.category);
   const [surface, setSurface] = useState<TaskSurface>(TASK_PARAM_DEFAULTS.surface);
@@ -172,8 +174,21 @@ function TaskDraftWizard({
     });
   }
 
+  /** 改输出尺寸：换了值就把上一次的尺寸提示收掉。 */
+  function chooseOutputSize(next: string) {
+    setOutputSize(next);
+    setOutputSizeError(null);
+  }
+
   async function submit() {
     if (!purpose) return;
+    // 输出尺寸提交前按接口同一条规则校验：不合规就在原位提示，不发请求（F-08）。
+    const sized = taskOutputSizeSchema.safeParse(outputSize);
+    if (!sized.success) {
+      setOutputSizeError(sized.error.issues[0]?.message ?? "输出尺寸不在可选范围内");
+      return;
+    }
+    setOutputSizeError(null);
     setSubmitting(true);
     setError(null);
     try {
@@ -181,7 +196,7 @@ function TaskDraftWizard({
         purpose,
         ratio,
         material,
-        outputSize,
+        outputSize: sized.data,
         category,
         ...(TASK_SCENE_STYLE_PURPOSES.includes(purpose) ? { sceneStyle, surface } : {}),
         unifyLight,
@@ -242,7 +257,8 @@ function TaskDraftWizard({
           unifyLight={unifyLight}
           onRatio={setRatio}
           onMaterial={setMaterial}
-          onOutputSize={setOutputSize}
+          outputSizeError={outputSizeError}
+          onOutputSize={chooseOutputSize}
           onCategory={setCategory}
           onSurface={setSurface}
           onSceneStyle={setSceneStyle}

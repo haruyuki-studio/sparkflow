@@ -31,6 +31,7 @@ import {
   TASK_CATEGORIES,
   TASK_MATERIALS,
   TASK_OUTPUT_SIZES,
+  outputSizeTextOf,
   TASK_RATIOS,
   TASK_SCENE_STYLES,
   TASK_SCENE_STYLE_PURPOSES,
@@ -349,6 +350,10 @@ function ParamsDialog({ task, onClose }: { task: TaskView; onClose: () => void }
               {option}
             </option>
           ))}
+          {/* 已有的像素直写尺寸（F-08）：不在档位里也要留在选项里，改别的参数才不会被冲掉。 */}
+          {!(TASK_OUTPUT_SIZES as readonly string[]).includes(outputSize) ? (
+            <option value={outputSize}>{outputSizeTextOf(outputSize)}</option>
+          ) : null}
         </select>
       </label>
 

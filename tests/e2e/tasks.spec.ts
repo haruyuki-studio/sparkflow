@@ -564,3 +564,132 @@ test("AC-F04 多选后切到贴图合成，每格只留第一张素材", async (
     await dropData(page.request, suffix, uploaded);
   }
 });
+
+test("AC-F08-3 向导选自定义尺寸填 1024 与 1536，建任务成功且详情页显示 1024×1536", async ({ page }) => {
+  const suffix = `F08C-${Date.now()}`;
+  const uploaded: UploadedAsset[] = [];
+
+  try {
+    const motif = await uploadAsset(page.request, suffix, "motif");
+    uploaded.push(motif);
+
+    await page.goto("/tasks/new");
+    await choosePurpose(page, "四方连续");
+    await pickAsset(page, motif.name);
+    await page.getByTestId("wizard-next").click();
+
+    // 输出尺寸 chips 末尾是「自定义」：点了露出宽、高两个像素输入框。
+    const customChip = page.getByRole("button", { name: "自定义", exact: true });
+    await expect(customChip).toHaveAttribute("aria-pressed", "false");
+    await customChip.click();
+    await expect(customChip).toHaveAttribute("aria-pressed", "true");
+    await page.getByLabel("宽（像素）").fill("1024");
+    await page.getByLabel("高（像素）").fill("1536");
+
+    // 右栏摘要跟着输入框走，像素串写成可读的「宽×高」。
+    await expect(page.getByText("1024×1536")).toBeVisible();
+    await page.screenshot({ path: path.join(shots, "tasks-wizard-custom-size.png"), fullPage: true });
+
+    await page.getByTestId("wizard-submit").click();
+    await expect(page).toHaveURL(/\/tasks\/new\?task=/);
+    const taskId = new URL(page.url()).searchParams.get("task");
+    expect(taskId, "保存成功后地址里应带上任务 id").toBeTruthy();
+
+    // 详情页参数面板读回同一组像素。
+    await page.goto(`/tasks/${taskId}`);
+    const panel = page.getByTestId("param-panel");
+    await expect(panel).toContainText("输出尺寸");
+    await expect(panel).toContainText("1024×1536");
+    await page.screenshot({ path: path.join(shots, "tasks-detail-custom-size.png"), fullPage: true });
+
+    // 库里存的就是提交的 `宽x高` 像素串（管线读的就是这个值）。
+    const stored = (await (await page.request.get(`/api/tasks/${taskId}`)).json()) as {
+      data: { task: { outputSize: string } };
+    };
+    expect(stored.data.task.outputSize).toBe("1024x1536");
+  } finally {
+    await dropData(page.request, suffix, uploaded);
+  }
+});
+
+test("AC-F08-4 自定义尺寸填 1000 与 1000 时原位报错，不发建任务请求", async ({ page }) => {
+  const suffix = `F08E-${Date.now()}`;
+  const uploaded: UploadedAsset[] = [];
+
+  try {
+    const motif = await uploadAsset(page.request, suffix, "motif");
+    uploaded.push(motif);
+
+    await page.goto("/tasks/new");
+    await choosePurpose(page, "四方连续");
+    await pickAsset(page, motif.name);
+    await page.getByTestId("wizard-next").click();
+    await page.getByRole("button", { name: "自定义", exact: true }).click();
+    await page.getByLabel("宽（像素）").fill("1000");
+    await page.getByLabel("高（像素）").fill("1000");
+
+    const posted: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === "/api/tasks") {
+        posted.push(request.url());
+      }
+    });
+
+    await page.getByTestId("wizard-submit").click();
+
+    // 错误就地显示在尺寸输入框下面，页面仍停在向导第 2 步。
+    await expect(page.getByText("尺寸像素要 512–8192 之间、32 的倍数")).toBeVisible();
+    await expect(page).toHaveURL(/\/tasks\/new$/);
+    await page.screenshot({ path: path.join(shots, "tasks-wizard-custom-size-error.png"), fullPage: true });
+    expect(posted, "不合规的尺寸不该发出建任务请求").toEqual([]);
+
+    const created = await withPool(async (pool) => {
+      const result = await pool.query(`SELECT COUNT(*)::int AS count FROM "task" WHERE "title" LIKE $1`, [
+        `%${suffix}%`,
+      ]);
+      return result.rows[0] as { count: number };
+    });
+    expect(created.count, "库里不该留下这次提交的任务").toBe(0);
+  } finally {
+    await dropData(page.request, suffix, uploaded);
+  }
+});
+
+test("AC-F08-5 仍能选 8K 档位建任务，详情页显示 8K（长边 8192）", async ({ page }) => {
+  const suffix = `F08K-${Date.now()}`;
+  const uploaded: UploadedAsset[] = [];
+
+  try {
+    const motif = await uploadAsset(page.request, suffix, "motif");
+    uploaded.push(motif);
+
+    await page.goto("/tasks/new");
+    await choosePurpose(page, "四方连续");
+    await pickAsset(page, motif.name);
+    await page.getByTestId("wizard-next").click();
+
+    // 从「自定义」切回档位：自定义入口不影响原有三档，输入框收起来。
+    await page.getByRole("button", { name: "自定义", exact: true }).click();
+    const eightK = page.getByRole("button", { name: "8K", exact: true });
+    await eightK.click();
+    await expect(eightK).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByLabel("宽（像素）")).toHaveCount(0);
+
+    await page.getByTestId("wizard-submit").click();
+    await expect(page).toHaveURL(/\/tasks\/new\?task=/);
+    const taskId = new URL(page.url()).searchParams.get("task");
+    expect(taskId, "保存成功后地址里应带上任务 id").toBeTruthy();
+
+    await page.goto(`/tasks/${taskId}`);
+    const panel = page.getByTestId("param-panel");
+    await expect(panel).toContainText("输出尺寸");
+    await expect(panel).toContainText("8K（长边 8192）");
+
+    const stored = (await (await page.request.get(`/api/tasks/${taskId}`)).json()) as {
+      data: { task: { outputSize: string } };
+    };
+    expect(stored.data.task.outputSize).toBe("8K");
+  } finally {
+    await dropData(page.request, suffix, uploaded);
+  }
+});

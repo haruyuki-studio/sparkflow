@@ -9,6 +9,7 @@ import {
   TASK_SCENE_STYLE_PURPOSES,
   type TaskAssetRole,
   type TaskPurpose,
+  outputSizeTextOf,
 } from "./schema";
 import { requiredSlots } from "./slots";
 
@@ -31,7 +32,8 @@ export interface TaskSummaryRow {
 export function buildTaskSummaryRows(input: TaskSummaryInput): TaskSummaryRow[] {
   const rows: TaskSummaryRow[] = [
     { label: "用途", value: TASK_PURPOSE_LABELS[input.purpose] },
-    { label: "比例 / 尺寸", value: `${input.ratio} · ${input.outputSize}` },
+    // 像素直写的尺寸在这里统一转成可读写法（F-08）：摘要、详情页与列表都用同一个口径。
+    { label: "比例 / 尺寸", value: `${input.ratio} · ${outputSizeTextOf(input.outputSize) || "—"}` },
     { label: "材质质感", value: input.material },
     { label: "品类", value: input.category ?? "—" },
   ];

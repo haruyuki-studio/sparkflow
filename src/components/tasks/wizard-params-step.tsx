@@ -1,13 +1,24 @@
 "use client";
 
+import { useState } from "react";
 import { Panel } from "@/components/ui/Panel";
 import { Switch } from "@/components/ui/Switch";
-import { HINT_CLASS, LABEL_CLASS, chipClass, noticeClass } from "@/components/ui/styles";
+import {
+  FIELD_CLASS,
+  HINT_CLASS,
+  INPUT_CLASS,
+  LABEL_CLASS,
+  chipClass,
+  noticeClass,
+} from "@/components/ui/styles";
 import { outputEdgeOf, UPSTREAM_MAX_EDGE } from "@/modules/pipeline/paths";
 import {
   TASK_BATCH_PURPOSES,
   TASK_CATEGORIES,
   TASK_MATERIALS,
+  PIXEL_SIZE_MAX_EDGE,
+  PIXEL_SIZE_MIN_EDGE,
+  PIXEL_SIZE_STEP,
   TASK_OUTPUT_SIZES,
   TASK_RATIOS,
   TASK_SCENE_STYLES,
@@ -15,7 +26,6 @@ import {
   TASK_SURFACES,
   type TaskCategory,
   type TaskMaterial,
-  type TaskOutputSize,
   type TaskPurpose,
   type TaskRatio,
   type TaskSceneStyle,
@@ -33,7 +43,7 @@ import type { WizardAsset, WizardSlots } from "./wizard-types";
  */
 const OUTPUT_SIZE_HINT = `${TASK_OUTPUT_SIZES.map(
   (size) => `${size} = 长边 ${outputEdgeOf(size)}`,
-).join("、")}；超出上游上限 ${UPSTREAM_MAX_EDGE} 的部分为上采样，只补像素、不增加细节`;
+).join("、")}；超出上游上限 ${UPSTREAM_MAX_EDGE} 的部分为上采样，只补像素、不增加细节；自定义尺寸填 ${PIXEL_SIZE_MIN_EDGE}–${PIXEL_SIZE_MAX_EDGE} 之间、${PIXEL_SIZE_STEP} 的倍数`;
 
 /**
  * 向导第二步：确认参数（`docs/design/workbench.md` §7.5）。
@@ -49,14 +59,17 @@ export interface WizardParamsStepProps {
   slots: WizardSlots;
   ratio: TaskRatio;
   material: TaskMaterial;
-  outputSize: TaskOutputSize;
+  /** 输出尺寸：档位名或像素直写（`宽x高`），与 `taskOutputSizeSchema` 同一口径。 */
+  outputSize: string;
+  /** 输出尺寸不合规时原位提示（向导提交前校验，F-08）。 */
+  outputSizeError: string | null;
   category: TaskCategory;
   surface: TaskSurface;
   sceneStyle: TaskSceneStyle;
   unifyLight: boolean;
   onRatio: (value: TaskRatio) => void;
   onMaterial: (value: TaskMaterial) => void;
-  onOutputSize: (value: TaskOutputSize) => void;
+  onOutputSize: (value: string) => void;
   onCategory: (value: TaskCategory) => void;
   onSurface: (value: TaskSurface) => void;
   onSceneStyle: (value: TaskSceneStyle) => void;
@@ -98,6 +111,103 @@ function ParamChips<T extends string>({
   );
 }
 
+/** 像素直写输入框里的宽高：还没填全时那一格是空串。 */
+interface PixelSizeInput {
+  width: string;
+  height: string;
+}
+
+/** 从已选尺寸里拆出宽高（第 1、2 步来回切换时回填输入框）；档位名拆不出数字，给空串。 */
+function splitPixelSize(value: string): PixelSizeInput {
+  const matched = /^\s*(\d+)\s*[x×]\s*(\d+)\s*$/.exec(value);
+  return matched ? { width: matched[1], height: matched[2] } : { width: "", height: "" };
+}
+
+/**
+ * 输出尺寸：8K / 4K / 2K 三档 + 「自定义」（F-08）。
+ *
+ * 选「自定义」时露出宽、高两个输入框，按 `宽x高` 拼成像素直写；两格没填全时给空串。
+ * 合规与否交给向导提交前按 `taskOutputSizeSchema` 判断，这里只把错误原位显示出来。
+ */
+function OutputSizeField({
+  value,
+  customSize,
+  error,
+  onChange,
+  onCustomSize,
+}: {
+  value: string;
+  customSize: PixelSizeInput;
+  error: string | null;
+  onChange: (value: string) => void;
+  onCustomSize: (next: PixelSizeInput) => void;
+}) {
+  const isCustom = !(TASK_OUTPUT_SIZES as readonly string[]).includes(value);
+
+  function changeEdge(edge: keyof PixelSizeInput, next: string) {
+    const updated = { ...customSize, [edge]: next };
+    onCustomSize(updated);
+    onChange(updated.width && updated.height ? `${updated.width}x${updated.height}` : "");
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <p className={LABEL_CLASS}>输出尺寸</p>
+      <div className="flex flex-wrap gap-2">
+        {TASK_OUTPUT_SIZES.map((option) => (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={option === value}
+            onClick={() => onChange(option)}
+            className={chipClass(option === value)}
+          >
+            {option}
+          </button>
+        ))}
+        <button
+          type="button"
+          aria-pressed={isCustom}
+          onClick={() => changeEdge("width", customSize.width)}
+          className={chipClass(isCustom)}
+        >
+          自定义
+        </button>
+      </div>
+      {isCustom ? (
+        <div className="flex flex-wrap gap-3">
+          <label className={FIELD_CLASS}>
+            <span className={LABEL_CLASS}>宽（像素）</span>
+            <input
+              type="number"
+              className={INPUT_CLASS}
+              step={PIXEL_SIZE_STEP}
+              min={PIXEL_SIZE_MIN_EDGE}
+              max={PIXEL_SIZE_MAX_EDGE}
+              value={customSize.width}
+              onChange={(event) => changeEdge("width", event.target.value)}
+            />
+          </label>
+          <label className={FIELD_CLASS}>
+            <span className={LABEL_CLASS}>高（像素）</span>
+            <input
+              type="number"
+              className={INPUT_CLASS}
+              step={PIXEL_SIZE_STEP}
+              min={PIXEL_SIZE_MIN_EDGE}
+              max={PIXEL_SIZE_MAX_EDGE}
+              value={customSize.height}
+              onChange={(event) => changeEdge("height", event.target.value)}
+            />
+          </label>
+        </div>
+      ) : null}
+      {error ? <p className={noticeClass("danger")}>{error}</p> : null}
+      <p className={HINT_CLASS}>{OUTPUT_SIZE_HINT}</p>
+    </div>
+  );
+}
+
 export function WizardParamsStep({
   purpose,
   assets,
@@ -105,6 +215,7 @@ export function WizardParamsStep({
   ratio,
   material,
   outputSize,
+  outputSizeError,
   category,
   surface,
   sceneStyle,
@@ -118,6 +229,8 @@ export function WizardParamsStep({
   onUnifyLight,
 }: WizardParamsStepProps) {
   const hasSceneParams = TASK_SCENE_STYLE_PURPOSES.includes(purpose);
+  /** 自定义尺寸的两个输入格：从已选尺寸回填，档位名回填成空串。 */
+  const [customSize, setCustomSize] = useState<PixelSizeInput>(() => splitPixelSize(outputSize));
   const picked = requiredSlots(purpose).flatMap((role) =>
     (slots[role] ?? []).flatMap((id) => {
       const asset = assets.find((item) => item.id === id);
@@ -145,12 +258,12 @@ export function WizardParamsStep({
         <div className="space-y-4">
           <ParamChips label="比例" options={TASK_RATIOS} value={ratio} onChange={onRatio} />
           <ParamChips label="材质质感" options={TASK_MATERIALS} value={material} onChange={onMaterial} />
-          <ParamChips
-            label="输出尺寸"
-            options={TASK_OUTPUT_SIZES}
+          <OutputSizeField
             value={outputSize}
+            customSize={customSize}
+            error={outputSizeError}
             onChange={onOutputSize}
-            hint={OUTPUT_SIZE_HINT}
+            onCustomSize={setCustomSize}
           />
           <ParamChips label="品类" options={TASK_CATEGORIES} value={category} onChange={onCategory} />
           {hasSceneParams ? (

@@ -212,3 +212,40 @@ describe("列表查询参数", () => {
     expect(listTasksQuerySchema.safeParse({ status: "archived" }).success).toBe(false);
   });
 });
+
+describe("自定义输出尺寸（F-08）", () => {
+  it("AC-F08-1 像素直写通过，乘号写 x 或 × 都收，解析后统一成 宽x高", () => {
+    expect(createTaskSchema.safeParse({ ...composeBody, outputSize: "1024x1024" }).success).toBe(true);
+
+    const parsed = createTaskSchema.parse({ ...composeBody, outputSize: "1024×1536" });
+
+    expect(parsed.outputSize).toBe("1024x1536");
+  });
+
+  it("AC-F08-1 边界值 512 与 8192 都收", () => {
+    expect(createTaskSchema.safeParse({ ...composeBody, outputSize: "512x8192" }).success).toBe(true);
+    expect(createTaskSchema.safeParse({ ...composeBody, outputSize: "512x512" }).success).toBe(true);
+  });
+
+  it("AC-F08-1 低于下限、超过上限、不是 32 的倍数、不是尺寸写法，都报同一条提示", () => {
+    const messages = ["500x500", "9000x9000", "1000x1000", "abc"].map((outputSize) => {
+      const result = createTaskSchema.safeParse({ ...composeBody, outputSize });
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.path).toEqual(["outputSize"]);
+      return result.error?.issues[0]?.message;
+    });
+
+    expect(messages).toEqual(Array(4).fill("尺寸像素要 512–8192 之间、32 的倍数"));
+  });
+
+  it("AC-F08-1 继续配置的请求体同样收像素直写", () => {
+    const parsed = updateTaskParamsSchema.parse({
+      ratio: "4:3",
+      material: "TPU",
+      outputSize: "1024x1536",
+    });
+
+    expect(parsed.outputSize).toBe("1024x1536");
+  });
+});
