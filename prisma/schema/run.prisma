@@ -16,6 +16,8 @@ model Run {
   finishedAt DateTime?    @map("finished_at")
   // { code, message, at }：失败时的可读原因。
   error      Json?
+  // { code, message, at }：五项自检判定没做成时的原因（执行本身仍是 done，MKACG-1103）。
+  judgeError Json?        @map("judge_error")
   task       Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
   stages     RunStage[]
   artifact   Artifact?

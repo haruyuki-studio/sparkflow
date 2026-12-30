@@ -5,6 +5,7 @@ import {
   MAX_SOURCE_EDGE,
   REFERENCE_IMAGE_MIME,
   compressForReferenceImage,
+  compressForVision,
   readImageDimensions,
 } from "./compress";
 
@@ -69,6 +70,25 @@ describe("AC-05-3 传给上游前的原图压缩", () => {
 
     expect(bytesOf(encoded).length).toBeLessThan(source.length);
     expect(JPEG_QUALITY).toBe(85);
+  });
+});
+
+/**
+ * 判定用的图片入口（MKACG-1103 AC-1）：自检与评审都走与参考图同一份压缩，
+ * 8K 成品图（8192×6144 PNG）送进视觉网关前必须是长边 ≤1536 的 JPEG。
+ */
+describe("AC-1 视觉判定用的压缩入口", () => {
+  it("8192×6144 的图压到长边 1536 的 JPEG data URL", async () => {
+    const encoded = await compressForVision(await pngOf(8192, 6144));
+
+    expect(encoded.startsWith(`data:${REFERENCE_IMAGE_MIME};base64,`)).toBe(true);
+
+    const decoded = bytesOf(encoded);
+    expect(isJpeg(decoded)).toBe(true);
+
+    const meta = await sharp(decoded).metadata();
+    expect(Math.max(meta.width ?? 0, meta.height ?? 0)).toBeLessThanOrEqual(MAX_SOURCE_EDGE);
+    expect([meta.width, meta.height]).toEqual([1536, 1152]);
   });
 });
 

@@ -42,6 +42,7 @@ function runDetail(
     startedAt: null,
     finishedAt: null,
     error: null,
+    judgeError: null,
     stages,
     // 进度用真实计算函数，避免夹具自己算一套、和实现走偏。
     progress: summarizeProgress(stages),

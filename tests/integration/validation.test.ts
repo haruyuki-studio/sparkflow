@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { getDb } from "@/lib/db";
 import { isAppError } from "@/lib/errors";
-import type { VisionAnalyzer } from "@/modules/gateway/vision";
+import { VisionError, type VisionAnalyzer } from "@/modules/gateway/vision";
 import { createRunRecord, finishRunRecord } from "@/modules/pipeline/repo";
 import { stagePlanOf } from "@/modules/pipeline/plan";
 import type { TaskPurpose } from "@/modules/task/schema";
@@ -12,6 +12,7 @@ import {
   approveTask,
   getValidation,
   judgeRun,
+  measureSeamOf,
   reworkTask,
 } from "@/modules/validation/service";
 import {
@@ -417,5 +418,136 @@ describe("自检与评审记录（集成）", () => {
     expect(view.status).toBe("done");
     expect(view.allPassed).toBe(false);
     expect(await listCheckResults(runId)).toEqual(checksBefore);
+  });
+  test("AC-1 8K 成品图经判定链路压成 ≤1536 的 JPEG 送给视觉网关，接缝落差仍按原始字节量", async () => {
+    const taskId = await seedTask("seamless");
+    const runId = await seedDoneRun(taskId, "seamless");
+    const source = await sharp({
+      create: { width: 8192, height: 6144, channels: 3, background: { r: 120, g: 160, b: 200 } },
+    })
+      .png()
+      .toBuffer();
+    const received: string[] = [];
+    const analyzer: VisionAnalyzer = {
+      analyzeImage: async (input) => {
+        received.push(input.image);
+        return JSON.stringify({
+          checks: judgedItemsOf("seamless").map((item) => ({
+            key: item.key,
+            passed: true,
+            reason: "",
+          })),
+        });
+      },
+    };
+
+    await judgeRun(
+      { runId, purpose: "seamless", image: { bytes: source, mimeType: "image/png" } },
+      { analyzer, reviewMode: false },
+    );
+
+    expect(received).toHaveLength(1);
+    expect(received[0].startsWith("data:image/jpeg;base64,")).toBe(true);
+    const decoded = Buffer.from(received[0].slice(received[0].indexOf(",") + 1), "base64");
+    const meta = await sharp(decoded).metadata();
+    expect(Math.max(meta.width ?? 0, meta.height ?? 0)).toBeLessThanOrEqual(1536);
+    expect(meta.format).toBe("jpeg");
+
+    // 接缝落差按原始字节量：与对原图直接调用 measureSeamOf 的结论一致。
+    const expected = await measureSeamOf(source);
+    expect(await findSeamResult(runId)).toMatchObject({
+      ratio: expected.ratio,
+      threshold: expected.threshold,
+      passed: expected.passed,
+    });
+  });
+
+  test("AC-1 接缝落差照的是原图：压缩后的 JPEG 算出来的比值与原图不同", async () => {
+    const width = 64;
+    const pixels = Buffer.alloc(width * width * 3);
+    for (let y = 0; y < width; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const offset = (y * width + x) * 3;
+        const red = Math.round((x / (width - 1)) * 255);
+        pixels[offset] = red;
+        pixels[offset + 1] = 0;
+        pixels[offset + 2] = 255 - red;
+      }
+    }
+    const source = await sharp(pixels, { raw: { width, height: width, channels: 3 } })
+      .png()
+      .toBuffer();
+    const compressed = await sharp(source).jpeg({ quality: 85 }).toBuffer();
+
+    const originalVerdict = await measureSeamOf(source);
+    const compressedVerdict = await measureSeamOf(compressed);
+    expect(compressedVerdict.ratio).not.toBe(originalVerdict.ratio);
+
+    const taskId = await seedTask("seamless");
+    const runId = await seedDoneRun(taskId, "seamless");
+    const analyzer: VisionAnalyzer = {
+      analyzeImage: async () =>
+        JSON.stringify({
+          checks: judgedItemsOf("seamless").map((item) => ({
+            key: item.key,
+            passed: true,
+            reason: "",
+          })),
+        }),
+    };
+
+    await judgeRun(
+      { runId, purpose: "seamless", image: { bytes: source, mimeType: "image/png" } },
+      { analyzer, reviewMode: false },
+    );
+
+    expect(await findSeamResult(runId)).toMatchObject({ ratio: originalVerdict.ratio });
+  });
+
+  test("AC-2 判定失败把原因写进这次执行的判定结果，五项仍是未判定", async () => {
+    const taskId = await seedTask("compose");
+    const runId = await seedDoneRun(taskId, "compose");
+    const image = {
+      bytes: await sharp({
+        create: { width: 8, height: 8, channels: 3, background: { r: 40, g: 60, b: 80 } },
+      })
+        .png()
+        .toBuffer(),
+      mimeType: "image/png",
+    };
+    const analyzer: VisionAnalyzer = {
+      analyzeImage: async () => {
+        throw new VisionError("调用图片理解网关失败：请求超时（120 秒内没有响应）");
+      },
+    };
+
+    await expect(
+      judgeRun({ runId, purpose: "compose", image }, { analyzer, reviewMode: false }),
+    ).rejects.toThrow("请求超时");
+
+    const view = await getValidation(taskId);
+    expect(view.judgeFailure).toBe(
+      "自检判定失败：调用图片理解网关失败：请求超时（120 秒内没有响应）",
+    );
+    expect(view.checks.every((check) => check.passed === null)).toBe(true);
+  });
+
+  test("AC-2 没有视觉网关时记为未判定，不写判定失败原因", async () => {
+    const taskId = await seedTask("compose");
+    const runId = await seedDoneRun(taskId, "compose");
+    const image = {
+      bytes: await sharp({
+        create: { width: 8, height: 8, channels: 3, background: { r: 40, g: 60, b: 80 } },
+      })
+        .png()
+        .toBuffer(),
+      mimeType: "image/png",
+    };
+
+    await judgeRun({ runId, purpose: "compose", image }, { analyzer: null, reviewMode: false });
+
+    const view = await getValidation(taskId);
+    expect(view.judgeFailure).toBeNull();
+    expect(view.checks.every((check) => check.passed === null)).toBe(true);
   });
 });

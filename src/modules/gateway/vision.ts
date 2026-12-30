@@ -17,8 +17,11 @@ import {
 import { describeFetchFailure, requestSignal } from "./adapters/http";
 import { QUOTA_EXCEEDED_MESSAGE, classifyUpstreamFailure } from "./errors";
 
-/** 单次识别请求的超时：一张图的分析通常几秒内回，留到 60 秒。 */
-export const DEFAULT_VISION_TIMEOUT_MS = 60_000;
+/**
+ * 单次识别请求的超时：一张图的分析通常几秒内回，但大图与排队时会更久，
+ * 留到 120 秒（MKACG-1103：8K 成品的判定曾因 60 秒超时而整次判不出来）。
+ */
+export const DEFAULT_VISION_TIMEOUT_MS = 120_000;
 
 const CLIENT_NAME = "sparkflow";
 const CLIENT_VERSION = "1.0.0";
