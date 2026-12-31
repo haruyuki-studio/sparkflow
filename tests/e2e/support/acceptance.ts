@@ -291,10 +291,24 @@ export async function choosePurpose(page: Page, label: string): Promise<void> {
   await expect(card).toHaveAttribute("aria-pressed", "true");
 }
 
-export async function pickAsset(page: Page, name: string): Promise<void> {
-  const button = page.getByRole("button", { name });
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", "true");
+/** 向导第 1 步：点槽位卡打开选择弹窗，勾好素材后按「确定」写回槽位。 */
+export async function pickAsset(
+  page: Page,
+  role: AssetKind,
+  names: string | readonly string[],
+): Promise<void> {
+  const list = typeof names === "string" ? [names] : names;
+  const label = KIND_LABELS[role];
+  await page.getByTestId(`slot-${role}`).click();
+  const dialog = page.getByRole("dialog", { name: `选择${label}` });
+  await expect(dialog).toBeVisible();
+  for (const name of list) {
+    const option = dialog.getByRole("button", { name, exact: true });
+    await option.click();
+    await expect(option).toHaveAttribute("aria-pressed", "true");
+  }
+  await dialog.getByRole("button", { name: /^确定(选这 \d+ 张)?$/ }).click();
+  await expect(dialog).toHaveCount(0);
 }
 
 /** 第 2 步的参数 chip：名字唯一（8K / 4:3 / 棉麻 …），按无障碍名点即可。 */
@@ -322,14 +336,15 @@ export async function runWizard(
     unifyLight?: boolean;
   },
 ): Promise<{ taskId: string; assets: UploadedAsset[] }> {
+  const kinds = SLOT_KINDS[options.purpose];
   const assets = await Promise.all(
-    SLOT_KINDS[options.purpose].map((kind) => uploadAsset(page.request, options.suffix, kind)),
+    kinds.map((kind) => uploadAsset(page.request, options.suffix, kind)),
   );
 
   await page.goto("/tasks/new");
   await choosePurpose(page, PURPOSE_LABELS[options.purpose]);
-  for (const asset of assets) {
-    await pickAsset(page, asset.name);
+  for (const [index, kind] of kinds.entries()) {
+    await pickAsset(page, kind, assets[index]!.name);
   }
   await page.getByTestId("wizard-next").click();
 

@@ -1,10 +1,11 @@
 "use client";
 
-import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { KIND_TAG_CLASS, buttonClass, noticeClass } from "@/components/ui/styles";
+import type { AssetView } from "@/modules/asset/service";
 import {
   TASK_BATCH_PURPOSES,
   TASK_PURPOSES,
@@ -16,14 +17,15 @@ import {
 } from "@/modules/task/schema";
 import { requiredSlots, slotLabel } from "@/modules/task/slots";
 
+import { AssetPickerDialog } from "./asset-picker-dialog";
 import { thumbnailStyle } from "./task-thumbnail";
 import type { WizardAsset, WizardRule, WizardSlots } from "./wizard-types";
 
 /**
  * 向导第一步：明确用途 → 配素材（`docs/design/workbench.md` §7.5）。
  *
- * 用途卡与槽位都是 `aria-pressed` 的按钮：选中的用途决定要配哪几格素材，
- * 素材选择器按槽位分开列，避免把图案源图放进场景底图的位置（`docs/prd/03-tasks.md` MUST 2）。
+ * 每个要配的槽位是一张卡：空槽位显示主按钮「选择{槽位名}」，已选显示缩略图、素材名与「更换」。
+ * 点卡片打开选择素材弹窗，只列该槽位类型的素材，弹窗里可以就地上传（`docs/prd/03-tasks.md` MUST 2）。
  */
 const PURPOSE_ICONS: Record<TaskPurpose, IconName> = {
   compose: "layers",
@@ -38,7 +40,8 @@ export interface WizardPurposeStepProps {
   purpose: TaskPurpose | null;
   slots: WizardSlots;
   onChoosePurpose: (purpose: TaskPurpose) => void;
-  onPick: (role: TaskAssetRole, assetId: string) => void;
+  onSelectAssets: (role: TaskAssetRole, assetIds: string[]) => void;
+  onUploadAsset: (role: TaskAssetRole, asset: AssetView) => string | null;
 }
 
 export function WizardPurposeStep({
@@ -47,17 +50,34 @@ export function WizardPurposeStep({
   purpose,
   slots,
   onChoosePurpose,
-  onPick,
+  onSelectAssets,
+  onUploadAsset,
 }: WizardPurposeStepProps) {
+  const [picking, setPicking] = useState<TaskAssetRole | null>(null);
   const onRules = rules.filter((rule) => rule.on).map((rule) => rule.label);
-  /** 单槽位用途可以勾多张：一次提交建 N 个任务（F-04）；贴图合成每格只放一张。 */
+  /** 单槽位用途可以选多张：一次提交建 N 个任务（F-04）；贴图合成每格只放一张。 */
   const multiple = purpose !== null && TASK_BATCH_PURPOSES.includes(purpose);
+  const pickingRole =
+    picking && purpose && requiredSlots(purpose).includes(picking) ? picking : null;
+  /** 槽位卡按钮：弹窗关掉后把焦点还到刚操作的那张卡上（键盘流程，§9.3）。 */
+  const slotRefs = useRef<Partial<Record<TaskAssetRole, HTMLButtonElement | null>>>({});
+  const openedFor = useRef<TaskAssetRole | null>(null);
+
+  // 在弹窗里就地上传时，上传弹窗与选择弹窗的触发按钮都会随弹窗一起卸载，
+  // 焦点没处可还就掉回页面顶端；这里在弹窗关闭后把焦点放回对应的槽位卡。
+  useEffect(() => {
+    if (pickingRole !== null) return;
+    const role = openedFor.current;
+    if (!role) return;
+    openedFor.current = null;
+    slotRefs.current[role]?.focus();
+  }, [pickingRole]);
 
   return (
     <div className="space-y-6">
       <section className="space-y-3">
         <h2 className="text-heading font-semibold text-ink">明确用途</h2>
-        {/* 用途卡和下面的素材按钮无障碍名都以中文开头，素材名里也可能出现同样的词，
+        {/* 用途卡和槽位卡的无障碍名都以中文开头，素材名里也可能出现同样的词，
             所以给这组用途卡一个 testid，用例按它限定范围再按名字找。 */}
         <div className="grid gap-2.5 min-[720px]:grid-cols-2" data-testid="purpose-options">
           {TASK_PURPOSES.map((value) => {
@@ -113,96 +133,77 @@ export function WizardPurposeStep({
                   return item ? [item] : [];
                 });
                 const asset = chosen[0];
+                const label = slotLabel(role);
                 return (
-                  <div
+                  <button
                     key={role}
+                    type="button"
+                    data-testid={`slot-${role}`}
+                    aria-label={asset ? `更换${label}` : `选择${label}`}
+                    ref={(node) => {
+                      slotRefs.current[role] = node;
+                    }}
+                    onClick={() => {
+                      openedFor.current = role;
+                      setPicking(role);
+                    }}
                     className={[
-                      "flex items-center gap-3 rounded-md border p-2.5",
-                      asset ? "border-line bg-panel" : "border-dashed border-line-strong bg-panel",
+                      "flex w-full items-center gap-3 rounded-md border p-2.5 text-left transition-colors",
+                      asset
+                        ? "border-line bg-panel hover:border-line-strong"
+                        : "border-dashed border-line-strong bg-panel hover:bg-soft",
                     ].join(" ")}
                   >
-                    <div
+                    <span
                       aria-hidden="true"
-                      className="h-[50px] w-[66px] shrink-0 rounded-xs border border-line bg-soft"
+                      className="block h-[50px] w-[66px] shrink-0 rounded-xs border border-line bg-soft"
                       style={thumbnailStyle(asset?.imageUrl, purpose)}
                     />
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="text-label font-semibold text-ink">{slotLabel(role)}</p>
-                      <p className="text-caption text-ink-tertiary">
-                        {asset
-                          ? chosen.length > 1
-                            ? `${asset.name} 等 ${chosen.length} 张`
-                            : asset.name
-                          : multiple
-                            ? "未选择 · 在下方素材中勾选，可多张"
-                            : "未选择 · 在下方素材中选一张"}
-                      </p>
-                    </div>
-                  </div>
+                    <span className="min-w-0 flex-1 space-y-1">
+                      <span className="block text-label font-semibold text-ink">{label}</span>
+                      {asset ? (
+                        <span className="block truncate text-caption text-ink-tertiary">
+                          {chosen.length > 1 ? `${asset.name} 等 ${chosen.length} 张` : asset.name}
+                        </span>
+                      ) : null}
+                      <span
+                        className={buttonClass({
+                          variant: asset ? "secondary" : "primary",
+                          size: "sm",
+                        })}
+                      >
+                        {asset ? "更换" : `选择${label}`}
+                      </span>
+                    </span>
+                  </button>
                 );
               })}
             </div>
           </section>
 
-          <section className="space-y-4">
-            {requiredSlots(purpose).map((role) => {
-              const options = assets.filter((asset) => asset.kind === role);
-              return (
-                <div key={role} className="space-y-2">
-                  <p className="text-footnote font-medium text-ink-secondary">
-                    选择{slotLabel(role)}
-                    {multiple ? "（可多张）" : ""}
-                  </p>
-                  {options.length === 0 ? (
-                    <EmptyState
-                      message={`还没有${slotLabel(role)}`}
-                      hint="到素材库上传后回到这里选择。"
-                      action={
-                        <Link href="/library" className={buttonClass({ variant: "secondary", size: "sm" })}>
-                          去素材库
-                        </Link>
-                      }
-                    />
-                  ) : (
-                    <ul className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2">
-                      {options.map((asset) => {
-                        const selected = (slots[role] ?? []).includes(asset.id);
-                        return (
-                          <li key={asset.id}>
-                            <button
-                              type="button"
-                              aria-pressed={selected}
-                              onClick={() => onPick(role, asset.id)}
-                              className={[
-                                "w-full space-y-1 rounded-md border p-1.5 text-left transition-colors",
-                                selected
-                                  ? "border-accent-strong ring-2 ring-accent-strong/35"
-                                  : "border-line hover:border-line-strong hover:bg-soft",
-                              ].join(" ")}
-                            >
-                              <span
-                                aria-hidden="true"
-                                className="block aspect-square w-full rounded-xs border border-line bg-soft"
-                                style={thumbnailStyle(asset.imageUrl, null)}
-                              />
-                              <span className="block truncate text-caption text-ink">{asset.name}</span>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-              );
-            })}
-          </section>
-
           {onRules.length > 0 ? (
             <p className={noticeClass("warning")}>已按通用规则：{onRules.join(" · ")}</p>
           ) : null}
+
+          {pickingRole !== null ? (
+            <AssetPickerDialog
+              role={pickingRole}
+              multiple={multiple}
+              assets={assets}
+              selectedIds={slots[pickingRole] ?? []}
+              onClose={() => setPicking(null)}
+              onConfirm={(role, assetIds) => {
+                onSelectAssets(role, assetIds);
+                setPicking(null);
+              }}
+              onUpload={onUploadAsset}
+            />
+          ) : null}
         </>
       ) : (
-        <p className="text-body text-ink-tertiary">先选一个用途，下面会列出要配的素材槽位。</p>
+        <EmptyState
+          message="先选一个用途，下面会列出要配的素材槽位。"
+        />
       )}
     </div>
   );

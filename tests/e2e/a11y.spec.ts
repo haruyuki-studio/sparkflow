@@ -162,12 +162,30 @@ test.describe("响应式与无障碍", () => {
       await pressEnterOn(page, purposeCard, "用途：贴图合成");
       await expect(purposeCard).toHaveAttribute("aria-pressed", "true");
 
-      await pressEnterOn(
-        page,
-        page.getByRole("button", { name: `图案源图 ${suffix}` }),
-        "图案源图",
-      );
-      await pressEnterOn(page, page.getByRole("button", { name: `场景底图 ${suffix}` }), "场景底图");
+      // 槽位卡 → 选择弹窗 → 勾素材 → 确定，全程只用 Tab 与回车。
+      for (const [label, name] of [
+        ["图案源图", `图案源图 ${suffix}`],
+        ["场景底图", `场景底图 ${suffix}`],
+      ] as const) {
+        await pressEnterOn(
+          page,
+          page.getByRole("button", { name: `选择${label}`, exact: true }),
+          `选择${label}`,
+        );
+        const dialog = page.getByRole("dialog", { name: `选择${label}` });
+        await expect(dialog).toBeVisible();
+        await pressEnterOn(page, dialog.getByRole("button", { name, exact: true }), name);
+        await expect(dialog.getByRole("button", { name, exact: true })).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
+        await pressEnterOn(
+          page,
+          dialog.getByRole("button", { name: "确定", exact: true }),
+          "确定",
+        );
+        await expect(dialog).toHaveCount(0);
+      }
 
       await pressEnterOn(page, page.getByTestId("wizard-next"), "下一步");
       await expect(page.getByText("任务摘要")).toBeVisible();

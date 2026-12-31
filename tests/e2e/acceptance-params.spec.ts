@@ -84,7 +84,7 @@ test("C06 输出尺寸三档都在选择项里，提交后详情「参数」回�
     uploaded.push(motif);
     await page.goto("/tasks/new");
     await choosePurpose(page, PURPOSE_LABELS.seamless);
-    await pickAsset(page, motif.name);
+    await pickAsset(page, "motif", motif.name);
     await page.getByTestId("wizard-next").click();
     for (const size of OUTPUT_SIZES) {
       await expect(page.getByRole("button", { name: size, exact: true })).toBeVisible();
@@ -122,7 +122,7 @@ test("C08 比例三档都在选择项里，提交后详情回读一致", async (
     uploaded.push(motif);
     await page.goto("/tasks/new");
     await choosePurpose(page, PURPOSE_LABELS.seamless);
-    await pickAsset(page, motif.name);
+    await pickAsset(page, "motif", motif.name);
     await page.getByTestId("wizard-next").click();
     for (const ratio of RATIOS) {
       await expect(page.getByRole("button", { name: ratio, exact: true })).toBeVisible();
@@ -156,7 +156,7 @@ test("C09 材质四档都在选择项里，提交后详情回读一致", async (
     uploaded.push(motif);
     await page.goto("/tasks/new");
     await choosePurpose(page, PURPOSE_LABELS.seamless);
-    await pickAsset(page, motif.name);
+    await pickAsset(page, "motif", motif.name);
     await page.getByTestId("wizard-next").click();
     for (const material of MATERIALS) {
       await expect(page.getByRole("button", { name: material, exact: true })).toBeVisible();
@@ -197,8 +197,8 @@ test("C10 场景风格只在贴图合成与生成场景出现，白底处理与�
 
       await page.goto("/tasks/new");
       await choosePurpose(page, PURPOSE_LABELS[purpose]);
-      for (const asset of assets) {
-        await pickAsset(page, asset.name);
+      for (const [index, kind] of SLOT_KINDS[purpose].entries()) {
+        await pickAsset(page, kind, assets[index]!.name);
       }
       await page.getByTestId("wizard-next").click();
       await expect(page.getByRole("button", { name: "4:3", exact: true })).toBeVisible();
@@ -231,7 +231,9 @@ test("C11 「多图统一光影」开关可回读，开关不同则出图提示�
     // 开着：走向导第 2 步，确认开关默认打开、能关能开，提交后任务跑完详情回读「开」。
     await page.goto("/tasks/new");
     await choosePurpose(page, PURPOSE_LABELS.compose);
-    for (const asset of uploaded) await pickAsset(page, asset.name);
+    for (const [index, kind] of SLOT_KINDS.compose.entries()) {
+      await pickAsset(page, kind, uploaded[index]!.name);
+    }
     await page.getByTestId("wizard-next").click();
     // 场景风格显式点一次：接口侧也要传同一个值，否则两条任务的提示词会差两行、断言恒真。
     await pickParam(page, SCENE_STYLES[0]);

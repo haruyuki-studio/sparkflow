@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { ensureAccount, loginInBrowser } from "./support/auth";
+import { pickAsset } from "./support/acceptance";
 
 /**
  * 设置页验收（docs/prd/07-settings.md；`docs/acceptance.md` 第 2 节把设置页端到端用例命名在这里）。
@@ -538,7 +539,7 @@ test("AC-1078-5 改默认比例后，新建任务按新值预填", async ({ page
   try {
     await page.goto("/tasks/new");
     await page.getByRole("button", { name: "生成场景" }).click();
-    await page.getByRole("button", { name: asset.name }).click();
+    await pickAsset(page, "motif", asset.name);
     await page.getByTestId("wizard-next").click();
 
     await expect(page.getByRole("button", { name: "3:4" })).toHaveAttribute("aria-pressed", "true");

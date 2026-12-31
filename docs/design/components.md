@@ -14,7 +14,7 @@
 | hover | 底色变一档（`bg-soft`）或边框加深（`border-line-strong`）；卡片上移 1–2px 并加 `shadow-lift`；150–180ms |
 | focus-visible | 2px 焦点环 + 2px 偏移，颜色 `--focus`。由 `globals.css` 的一条 `:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible` 全局给出；鼠标点击不出现，键盘操作一定出现 |
 | active | 按钮 `active:translate-y-px`；主按钮底色降到 `bg-accent-deep` |
-| disabled | `disabled` 或 `aria-disabled="true"`；`cursor-not-allowed` + `opacity-45`；不响应点击；旁边写明为什么不可用（「先在下方素材里选一张」） |
+| disabled | `disabled` 或 `aria-disabled="true"`；`cursor-not-allowed` + `opacity-45`；不响应点击；旁边写明为什么不可用（「还缺场景底图」） |
 | loading | 按钮文字换成进行中的说法并保持自身宽度（「重做中…」）；区块级用进度条或步骤列表 |
 | 空 | 虚线框（`border-line-strong`）+ 白底 + `text-ink-tertiary`；不放演示数字与占位图 |
 | 错误 | 写清原因与下一步，文字用 `text-danger`；不弹浏览器原生弹窗 |
