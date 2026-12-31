@@ -1,6 +1,7 @@
 import path from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import pg from "pg";
+import { clearTaskData } from "../support/clear-task-data";
 import { loginInBrowser } from "./support/auth";
 
 /**
@@ -133,9 +134,30 @@ async function choosePurpose(page: Page, label: string): Promise<void> {
   await expect(card).toHaveAttribute("aria-pressed", "true");
 }
 
-async function pickAsset(page: Page, name: string): Promise<void> {
-  await page.getByRole("button", { name }).click();
-  await expect(page.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+/** 打开某个槽位卡的弹窗，勾选给定素材并按底部主按钮确认写回槽位。 */
+async function pickSlotAssets(
+  page: Page,
+  role: AssetKind,
+  names: readonly string[],
+  multiple: boolean,
+  confirmCount = names.length,
+): Promise<void> {
+  const label = KIND_LABELS[role];
+  await page.getByTestId(`slot-${role}`).click();
+  const dialog = page.getByRole("dialog", { name: `选择${label}` });
+  await expect(dialog).toBeVisible();
+  for (const name of names) {
+    const option = dialog.getByRole("button", { name, exact: true });
+    await option.click();
+    await expect(option).toHaveAttribute("aria-pressed", "true");
+  }
+  await dialog
+    .getByRole("button", {
+      name: multiple ? `确定选这 ${confirmCount} 张` : "确定",
+      exact: true,
+    })
+    .click();
+  await expect(dialog).toHaveCount(0);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -170,8 +192,8 @@ test("AC-1 从任务列表进向导，选素材与参数后建任务、第 3 步
     const ruleNote = page.getByText(/^已按通用规则：/);
     await expect(ruleNote).toBeVisible();
     await expect(ruleNote).toContainText("四方连续要求");
-    await pickAsset(page, motif.name);
-    await pickAsset(page, scene.name);
+    await pickSlotAssets(page, "motif", [motif.name], false);
+    await pickSlotAssets(page, "scene", [scene.name], false);
     await page.screenshot({ path: path.join(shots, "tasks-wizard-step-1.png"), fullPage: true });
 
     await page.getByTestId("wizard-next").click();
@@ -267,10 +289,10 @@ test("AC-2 素材槽位按用途判定，配不齐时下一步禁用并写明缺
 
     // 贴图合成 = 图案源图 + 场景底图：只配图案源图时禁用，补上场景底图才可用。
     await choosePurpose(page, "贴图合成");
-    await pickAsset(page, motif.name);
+    await pickSlotAssets(page, "motif", [motif.name], false);
     await expect(next).toBeDisabled();
     await expect(page.getByText("还缺场景底图")).toBeVisible();
-    await pickAsset(page, scene.name);
+    await pickSlotAssets(page, "scene", [scene.name], false);
     await expect(next).toBeEnabled();
 
     // 白底处理 = 白底底图：换用途后上一用途的槽位不再算数。
@@ -278,7 +300,7 @@ test("AC-2 素材槽位按用途判定，配不齐时下一步禁用并写明缺
     await expect(next).toBeDisabled();
     await expect(page.getByText("还缺白底底图")).toBeVisible();
     await expect(page.getByText("选择图案源图")).toHaveCount(0);
-    await pickAsset(page, white.name);
+    await pickSlotAssets(page, "white", [white.name], true);
     await expect(next).toBeEnabled();
 
     // 四方连续 = 图案源图：只要一格，没有场景底图这一格。
@@ -286,25 +308,131 @@ test("AC-2 素材槽位按用途判定，配不齐时下一步禁用并写明缺
     await expect(next).toBeDisabled();
     await expect(page.getByText("还缺图案源图")).toBeVisible();
     await expect(page.getByText("选择场景底图")).toHaveCount(0);
-    await pickAsset(page, motif.name);
+    await pickSlotAssets(page, "motif", [motif.name], true);
     await expect(next).toBeEnabled();
 
     // 生成场景 = 图案源图，第 2 步才有场景风格。
-    // 换用途时图案源图这一格沿用上一用途的选择，不必再勾一次：多选下再点一次是取消勾选。
+    // 换用途时图案源图这一格沿用上一用途的选择，槽位卡直接显示已选素材名。
     await choosePurpose(page, "生成场景");
-    await expect(page.getByRole("button", { name: motif.name })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    await expect(page.getByTestId("slot-motif")).toContainText(motif.name);
     await page.getByTestId("wizard-next").click();
     await expect(page.getByRole("button", { name: "奶油原木" })).toBeVisible();
 
     // 白底处理没有场景风格这一项。
     await page.getByRole("button", { name: "上一步" }).click();
     await choosePurpose(page, "白底处理");
-    await pickAsset(page, white.name);
+    await pickSlotAssets(page, "white", [white.name], true);
     await page.getByTestId("wizard-next").click();
     await expect(page.getByRole("button", { name: "奶油原木" })).toHaveCount(0);
+  } finally {
+    await dropData(page.request, suffix, uploaded);
+  }
+});
+
+test("AC-2 空素材库打开槽位弹窗可上传新素材，上传后自动选中并留在 /tasks/new", async ({ page }) => {
+  const suffix = `AC2U-${Date.now()}`;
+  const uploaded: UploadedAsset[] = [];
+
+  try {
+    // 空库前置：清掉任务与素材，槽位弹窗里才会出现「还没有{槽位名}」。
+    await withPool(clearTaskData);
+    await page.goto("/tasks/new");
+    await choosePurpose(page, "白底处理");
+    await page.getByTestId("slot-white").click();
+    let dialog = page.getByRole("dialog", { name: "选择白底底图" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("还没有白底底图")).toBeVisible();
+    await expect(dialog.getByRole("link", { name: "去素材库" })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "上传新素材" }).click();
+
+    // 上传弹窗：类型预设成槽位的类型，选文件后素材名按文件名预填。
+    const upload = page.getByRole("dialog", { name: "上传素材" });
+    await expect(upload).toBeVisible();
+    await expect(upload.locator("#asset-upload-kind")).toHaveValue("white");
+    await upload.locator("#asset-upload-file").setInputFiles({
+      name: `${suffix}-white.png`,
+      mimeType: "image/png",
+      buffer: PNG_1X1,
+    });
+    await expect(upload.locator("#asset-upload-name")).toHaveValue(`${suffix}-white`);
+
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.request().method() === "POST" && new URL(res.url()).pathname === "/api/assets",
+      ),
+      upload.getByRole("button", { name: "加入素材库" }).click(),
+    ]);
+    expect(response.status(), "上传新素材应成功").toBe(201);
+    const asset = ((await response.json()) as { data: { asset: UploadedAsset } }).data.asset;
+    uploaded.push(asset);
+
+    // 上传成功：新素材自动选进槽位、弹窗关闭、地址不变，「下一步」配齐后可用。
+    await expect(page).toHaveURL(/\/tasks\/new$/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByTestId("slot-white")).toContainText(asset.name);
+    await expect(page.getByTestId("wizard-next")).toBeEnabled();
+
+    // 重开槽位弹窗：新素材已在候选里，并且是选中态。
+    await page.getByTestId("slot-white").click();
+    dialog = page.getByRole("dialog", { name: "选择白底底图" });
+    await expect(
+      dialog.getByRole("button", { name: asset.name, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await dialog.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    await dropData(page.request, suffix, uploaded);
+  }
+});
+
+test("AC-3 贴图合成两格弹窗各只列本类型，四方连续多选两张后仍建两个任务", async ({ page }) => {
+  const suffix = `AC3-${Date.now()}`;
+  const uploaded: UploadedAsset[] = [];
+
+  try {
+    const motifs = [
+      await uploadAsset(page.request, `${suffix}-a`, "motif"),
+      await uploadAsset(page.request, `${suffix}-b`, "motif"),
+    ];
+    const scene = await uploadAsset(page.request, suffix, "scene");
+    uploaded.push(...motifs, scene);
+
+    await page.goto("/tasks/new");
+    await choosePurpose(page, "贴图合成");
+
+    // 图案源图槽位弹窗只列图案源图。
+    await page.getByTestId("slot-motif").click();
+    let dialog = page.getByRole("dialog", { name: "选择图案源图" });
+    await expect(dialog.getByRole("button", { name: motifs[0].name, exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: motifs[1].name, exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: scene.name, exact: true })).toHaveCount(0);
+    await dialog.getByRole("button", { name: motifs[0].name, exact: true }).click();
+    await dialog.getByRole("button", { name: "确定", exact: true }).click();
+
+    // 场景底图槽位弹窗只列场景底图。
+    await page.getByTestId("slot-scene").click();
+    dialog = page.getByRole("dialog", { name: "选择场景底图" });
+    await expect(dialog.getByRole("button", { name: scene.name, exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: motifs[0].name, exact: true })).toHaveCount(0);
+    await dialog.getByRole("button", { name: scene.name, exact: true }).click();
+    await dialog.getByRole("button", { name: "确定", exact: true }).click();
+    await expect(page.getByTestId("wizard-next")).toBeEnabled();
+
+    // 切到四方连续：图案源图槽位沿用第一张；弹窗可多选，再勾第二张并确认。
+    await choosePurpose(page, "四方连续");
+    await expect(page.getByTestId("slot-motif")).toContainText(motifs[0].name);
+    await pickSlotAssets(page, "motif", [motifs[1].name], true, 2);
+    await expect(page.getByTestId("slot-motif")).toContainText(`${motifs[0].name} 等 2 张`);
+    const next = page.getByTestId("wizard-next");
+    await expect(next).toContainText("已选 2 张");
+    await next.click();
+
+    const submit = page.getByTestId("wizard-submit");
+    await expect(submit).toHaveText("创建 2 个任务");
+    await submit.click();
+    await expect(page).toHaveURL(/\/tasks\?created=2$/);
+    await expect(page.getByRole("listitem").filter({ hasText: suffix })).toHaveCount(2);
   } finally {
     await dropData(page.request, suffix, uploaded);
   }
@@ -321,8 +449,8 @@ test("AC-F06-4 向导能选品类与承载物，详情页参数面板读回同�
 
     await page.goto("/tasks/new");
     await choosePurpose(page, "贴图合成");
-    await pickAsset(page, motif.name);
-    await pickAsset(page, scene.name);
+    await pickSlotAssets(page, "motif", [motif.name], false);
+    await pickSlotAssets(page, "scene", [scene.name], false);
     await page.getByTestId("wizard-next").click();
 
     // 品类对四条用途都有，默认「桌布」；承载物只在贴图合成与生成场景出现，默认「餐桌」。
@@ -425,8 +553,9 @@ test("AC-F04-4 勾三张图案源图一次建三个任务，列表新增三张�
     await page.goto("/tasks/new");
     await choosePurpose(page, "生成场景");
 
-    // 生成场景只有一格图案源图，这一格可多选：三张都勾上，按钮上要报出已选张数。
-    for (const motif of motifs) await pickAsset(page, motif.name);
+    // 生成场景只有一格图案源图，这一格可多选：弹窗里三张都勾上，槽位卡报出首张与张数，按钮上也要报出已选张数。
+    await pickSlotAssets(page, "motif", motifs.map((motif) => motif.name), true);
+    await expect(page.getByTestId("slot-motif")).toContainText(`${motifs[0].name} 等 3 张`);
     const next = page.getByTestId("wizard-next");
     await expect(next).toContainText("已选 3 张");
     await page.screenshot({ path: path.join(shots, "tasks-batch-step-1.png"), fullPage: true });
@@ -510,7 +639,7 @@ test("AC-F04-5 批量提交后列表页提示已建三个任务，换筛选后�
 
     await page.goto("/tasks/new");
     await choosePurpose(page, "生成场景");
-    for (const motif of motifs) await pickAsset(page, motif.name);
+    await pickSlotAssets(page, "motif", motifs.map((motif) => motif.name), true);
     await page.getByTestId("wizard-next").click();
     await page.getByTestId("wizard-submit").click();
 
@@ -544,7 +673,7 @@ test("AC-1104-2 批量提交建草稿后，从列表进详情点「开始执行�
 
     await page.goto("/tasks/new");
     await choosePurpose(page, "生成场景");
-    for (const motif of motifs) await pickAsset(page, motif.name);
+    await pickSlotAssets(page, "motif", motifs.map((motif) => motif.name), true);
     await page.getByTestId("wizard-next").click();
     await page.getByTestId("wizard-submit").click();
 
@@ -599,24 +728,29 @@ test("AC-F04 多选后切到贴图合成，每格只留第一张素材", async (
 
     await page.goto("/tasks/new");
     await choosePurpose(page, "四方连续");
-    for (const motif of motifs) await pickAsset(page, motif.name);
+    await pickSlotAssets(page, "motif", motifs.map((motif) => motif.name), true);
+    await expect(page.getByTestId("slot-motif")).toContainText(`${motifs[0].name} 等 3 张`);
     await expect(page.getByTestId("wizard-next")).toContainText("已选 3 张");
 
     // 贴图合成一格只放一张：从可多选的用途带过来的余量要截掉，只留第一张。
     // 不截的话槽位卡会写「等 3 张」、摘要列三个名字，而单条提交只挂第一张。
     await choosePurpose(page, "贴图合成");
-    await expect(page.getByRole("button", { name: motifs[0].name })).toHaveAttribute(
+    await expect(page.getByTestId("slot-motif")).toContainText(motifs[0].name);
+    await expect(page.getByText("等 3 张")).toHaveCount(0);
+    await expect(page.getByTestId("wizard-next")).toHaveText("下一步");
+    await page.getByTestId("slot-motif").click();
+    const dialog = page.getByRole("dialog", { name: "选择图案源图" });
+    await expect(dialog.getByRole("button", { name: motifs[0].name, exact: true })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     for (const motif of motifs.slice(1)) {
-      await expect(page.getByRole("button", { name: motif.name })).toHaveAttribute(
+      await expect(dialog.getByRole("button", { name: motif.name, exact: true })).toHaveAttribute(
         "aria-pressed",
         "false",
       );
     }
-    await expect(page.getByText("等 3 张")).toHaveCount(0);
-    await expect(page.getByTestId("wizard-next")).toHaveText("下一步");
+    await dialog.getByRole("button", { name: "取消", exact: true }).click();
   } finally {
     await dropData(page.request, suffix, uploaded);
   }
@@ -632,7 +766,7 @@ test("AC-F08-3 向导选自定义尺寸填 1024 与 1536，建任务成功且详
 
     await page.goto("/tasks/new");
     await choosePurpose(page, "四方连续");
-    await pickAsset(page, motif.name);
+    await pickSlotAssets(page, "motif", [motif.name], true);
     await page.getByTestId("wizard-next").click();
 
     // 输出尺寸 chips 末尾是「自定义」：点了露出宽、高两个像素输入框。
@@ -679,7 +813,7 @@ test("AC-F08-4 自定义尺寸填 1000 与 1000 时原位报错，不发建任�
 
     await page.goto("/tasks/new");
     await choosePurpose(page, "四方连续");
-    await pickAsset(page, motif.name);
+    await pickSlotAssets(page, "motif", [motif.name], true);
     await page.getByTestId("wizard-next").click();
     await page.getByRole("button", { name: "自定义", exact: true }).click();
     await page.getByLabel("宽（像素）").fill("1000");
@@ -722,7 +856,7 @@ test("AC-F08-5 仍能选 8K 档位建任务，详情页显示 8K（长边 8192�
 
     await page.goto("/tasks/new");
     await choosePurpose(page, "四方连续");
-    await pickAsset(page, motif.name);
+    await pickSlotAssets(page, "motif", [motif.name], true);
     await page.getByTestId("wizard-next").click();
 
     // 从「自定义」切回档位：自定义入口不影响原有三档，输入框收起来。

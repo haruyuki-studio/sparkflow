@@ -96,7 +96,7 @@ test("C23 步骤不可跳，提交即执行，从参数步返回素材步选择�
     await choosePurpose(page, PURPOSE_LABELS.seamless);
     await expect(next).toBeDisabled();
 
-    await pickAsset(page, motif.name);
+    await pickAsset(page, "motif", motif.name);
     await expect(next).toBeEnabled();
 
     // 参数步：素材步的产物已经落到参数步，且素材步不再是当前步。
@@ -114,10 +114,7 @@ test("C23 步骤不可跳，提交即执行，从参数步返回素材步选择�
     await expect(
       page.getByTestId("purpose-options").getByRole("button", { name: PURPOSE_LABELS.seamless }),
     ).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("button", { name: motif.name })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    await expect(page.getByTestId("slot-motif")).toContainText(motif.name);
     await expect(next).toBeEnabled();
 
     // 再往下走并提交：提交即执行，地址带上任务 id。

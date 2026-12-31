@@ -28,6 +28,7 @@ import {
 import { missingSlots, requiredSlots, slotLabel } from "@/modules/task/slots";
 import { buildTaskSummaryRows, type TaskSummaryRow } from "@/modules/task/summary";
 import type { TaskView } from "@/modules/task/service";
+import type { AssetView } from "@/modules/asset/service";
 
 import { RunStep } from "./run-step";
 import { WizardParamsStep } from "./wizard-params-step";
@@ -125,6 +126,8 @@ function TaskDraftWizard({
   const [unifyLight, setUnifyLight] = useState<boolean>(TASK_PARAM_DEFAULTS.unifyLight);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 页面初始带的素材 + 这次在弹窗里就地上传的素材，槽位卡与参数摘要都按它查名字和缩略图。 */
+  const [assetList, setAssetList] = useState<WizardAsset[]>(assets);
 
   const filled = Object.entries(slots).flatMap(([role, ids]) =>
     ids && ids.length > 0 ? [role as TaskAssetRole] : [],
@@ -160,18 +163,44 @@ function TaskDraftWizard({
   }
 
   /**
-   * 勾选素材：单槽位用途可多选（再点一次取消），贴图合成每格只放一张、点了就换。
+   * 弹窗按「确定」才写回槽位：单槽位用途可多张，贴图合成每格只放一张（多传也只留第一张）。
    */
-  function pickAsset(role: TaskAssetRole, assetId: string) {
+  function selectAssets(role: TaskAssetRole, assetIds: string[]) {
+    setSlots((current) => ({
+      ...current,
+      [role]: multiple ? assetIds : assetIds.slice(0, 1),
+    }));
+  }
+
+  /**
+   * 弹窗里上传成功的新素材：先加进候选；类型与槽位要的一致才写进当前槽位。
+   *
+   * 上传弹窗里的「素材类型」预选成槽位类型但还能改：改成别的类型就只进候选、不塞进这个槽位
+   * （`docs/prd/03-tasks.md` MUST 3：槽位只放该类型的素材），返回一句提示让弹窗留在原地说明；
+   * 真的写进槽位时返回 `null`。
+   */
+  function uploadAssetToSlot(role: TaskAssetRole, uploaded: AssetView): string | null {
+    const asset: WizardAsset = {
+      id: uploaded.id,
+      name: uploaded.name,
+      kind: uploaded.kind,
+      kindLabel: uploaded.kindLabel,
+      imageUrl: uploaded.imageUrl,
+    };
+    setAssetList((current) => [asset, ...current.filter((item) => item.id !== asset.id)]);
+    if (uploaded.kind !== role) {
+      return `「${asset.name}」是${asset.kindLabel}，没放进${slotLabel(role)}；已加进素材，请到${asset.kindLabel}的槽位里选它。`;
+    }
     setSlots((current) => {
       const selected = current[role] ?? [];
       const next = !multiple
-        ? [assetId]
-        : selected.includes(assetId)
-          ? selected.filter((id) => id !== assetId)
-          : [...selected, assetId];
+        ? [asset.id]
+        : selected.includes(asset.id)
+          ? selected
+          : [...selected, asset.id];
       return { ...current, [role]: next };
     });
+    return null;
   }
 
   /** 改输出尺寸：换了值就把上一次的尺寸提示收掉。 */
@@ -236,17 +265,18 @@ function TaskDraftWizard({
 
       {step === 1 || !purpose ? (
         <WizardPurposeStep
-          assets={assets}
+          assets={assetList}
           rules={rules}
           purpose={purpose}
           slots={slots}
           onChoosePurpose={choosePurpose}
-          onPick={pickAsset}
+          onSelectAssets={selectAssets}
+          onUploadAsset={uploadAssetToSlot}
         />
       ) : (
         <WizardParamsStep
           purpose={purpose}
-          assets={assets}
+          assets={assetList}
           slots={slots}
           ratio={ratio}
           material={material}

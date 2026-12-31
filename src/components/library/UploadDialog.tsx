@@ -31,12 +31,14 @@ import {
 export interface UploadDialogProps {
   onClose: () => void;
   onUploaded: (asset: AssetView) => void;
+  /** 预设素材类型：从某个槽位进来时直接选中该槽位要的类型。 */
+  initialKind?: AssetKind;
 }
 
-export function UploadDialog({ onClose, onUploaded }: UploadDialogProps) {
+export function UploadDialog({ onClose, onUploaded, initialKind }: UploadDialogProps) {
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("");
-  const [kind, setKind] = useState<AssetKind>(UPLOAD_KIND_OPTIONS[0].value);
+  const [kind, setKind] = useState<AssetKind>(initialKind ?? UPLOAD_KIND_OPTIONS[0].value);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 

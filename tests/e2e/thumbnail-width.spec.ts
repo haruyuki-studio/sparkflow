@@ -160,8 +160,8 @@ test("AC-2 工作台、列表、文案、详情与向导的缩略图请求全部
     await gotoView(page, "/tasks/new");
     const [motif, scene] = assets;
     await choosePurpose(page, "贴图合成");
-    await pickAsset(page, motif!.name);
-    await pickAsset(page, scene!.name);
+    await pickAsset(page, "motif", motif!.name);
+    await pickAsset(page, "scene", scene!.name);
     await expect(page.getByTestId("wizard-next")).toBeEnabled();
     await expect.poll(() => tracker.peek().length).toBeGreaterThan(0);
     const wizardStep1 = await renderedFileUrls(page);

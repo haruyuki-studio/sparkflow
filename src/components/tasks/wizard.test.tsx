@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ReactNode } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PURPOSE_STAGE_KEYS, STAGE_KEY_LABELS } from "@/modules/pipeline/constants";
@@ -195,5 +195,185 @@ describe("确认参数的自定义输出尺寸（F-08）", () => {
 
     expect(screen.getByText("尺寸像素要 512–8192 之间、32 的倍数")).toBeTruthy();
     expect(fetchJson).not.toHaveBeenCalled();
+  });
+});
+
+const sceneAsset: WizardAsset = {
+  id: "asset-scene",
+  name: "木纹场景",
+  kind: "scene",
+  kindLabel: "场景底图",
+  imageUrl: "/api/assets/asset-scene/file",
+};
+
+describe("素材槽位与选择素材弹窗", () => {
+  it("AC-1 槽位打开选择弹窗只列同类型素材；确定写回槽位，取消不改槽位", () => {
+    render(
+      <TaskWizard
+        assets={[motifAsset, sceneAsset]}
+        defaults={{ ratio: "4:3", material: "TPU", outputSize: "8K" }}
+        rules={[]}
+      />,
+    );
+    fireEvent.click(
+      within(screen.getByTestId("purpose-options")).getByRole("button", { name: /贴图合成/ }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "选择图案源图" }));
+    let dialog = screen.getByRole("dialog", { name: "选择图案源图" });
+    expect(within(dialog).getByRole("button", { name: "碎花布" })).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "木纹场景" })).toBeNull();
+
+    const motifOption = within(dialog).getByRole("button", { name: "碎花布" });
+    fireEvent.click(motifOption);
+    expect(motifOption.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "选择图案源图" })).toBeTruthy();
+    expect((screen.getByTestId("wizard-next") as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "选择图案源图" }));
+    dialog = screen.getByRole("dialog", { name: "选择图案源图" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "碎花布" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "确定" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "更换图案源图" })).toBeTruthy();
+    expect(screen.getByText("碎花布")).toBeTruthy();
+    expect((screen.getByTestId("wizard-next") as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "选择场景底图" }));
+    dialog = screen.getByRole("dialog", { name: "选择场景底图" });
+    expect(within(dialog).queryByRole("button", { name: "碎花布" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "木纹场景" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "确定" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "更换场景底图" })).toBeTruthy();
+    expect(screen.getByText("木纹场景")).toBeTruthy();
+    expect((screen.getByTestId("wizard-next") as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("槽位弹窗里就地上传素材", () => {
+  const whiteAsset: WizardAsset = {
+    id: "asset-white",
+    name: "白底底图",
+    kind: "white",
+    kindLabel: "白底底图",
+    imageUrl: "/api/assets/asset-white/file",
+  };
+
+  function uploadedView(id: string, name: string, kind: "motif" | "scene" | "white") {
+    const labels = { motif: "图案源图", scene: "场景底图", white: "白底底图" } as const;
+    return {
+      id,
+      name,
+      kind,
+      kindLabel: labels[kind],
+      fileName: `${name}.png`,
+      mimeType: "image/png",
+      size: 128,
+      createdAt: "2026-12-30T00:00:00.000Z",
+      imageUrl: `/api/assets/${id}/file`,
+      primaryActions: [],
+    };
+  }
+
+  it("上传的类型与槽位不一致时不写进槽位，只进候选并留在弹窗里提示", async () => {
+    fetchJson.mockImplementation(async (url: string, init?: { method?: string }) => {
+      if (init?.method === "POST" && url === "/api/assets") {
+        return { asset: uploadedView("asset-uploaded-scene", "顺手拍的场景", "scene") };
+      }
+      throw new Error(`未预期的请求：${url}`);
+    });
+    render(
+      <TaskWizard
+        assets={[motifAsset]}
+        defaults={{ ratio: "4:3", material: "TPU", outputSize: "8K" }}
+        rules={[]}
+      />,
+    );
+    fireEvent.click(
+      within(screen.getByTestId("purpose-options")).getByRole("button", { name: /贴图合成/ }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "选择图案源图" }));
+    const picker = screen.getByRole("dialog", { name: "选择图案源图" });
+    fireEvent.click(within(picker).getByRole("button", { name: "上传新素材" }));
+
+    const upload = screen.getByRole("dialog", { name: "上传素材" });
+    const kind = within(upload).getByLabelText("素材类型") as HTMLSelectElement;
+    expect(kind.value).toBe("motif");
+    fireEvent.change(within(upload).getByLabelText("图片文件"), {
+      target: { files: [new File(["x"], "顺手拍的场景.png", { type: "image/png" })] },
+    });
+    expect((within(upload).getByLabelText("素材名称") as HTMLInputElement).value).toBe("顺手拍的场景");
+    fireEvent.change(kind, { target: { value: "scene" } });
+    await act(async () => {
+      fireEvent.click(within(upload).getByRole("button", { name: "加入素材库" }));
+    });
+
+    // 上传的素材是场景底图，不该塞进「图案源图」槽位：槽位还空着，下一步仍然禁用。
+    const back = screen.getByRole("dialog", { name: "选择图案源图" });
+    expect(within(back).getByRole("status").textContent).toContain("顺手拍的场景");
+    // 弹窗里仍然只有图案源图的素材，刚传的场景底图不会出现在这里。
+    expect(within(back).queryByRole("button", { name: "顺手拍的场景" })).toBeNull();
+    expect(
+      within(back).getByRole("button", { name: "碎花布" }).getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(screen.getByRole("button", { name: "选择图案源图" })).toBeTruthy();
+    expect((screen.getByTestId("wizard-next") as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(within(back).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "选择图案源图" })).toBeTruthy();
+
+    // 新素材进了候选：场景底图槽位的弹窗里能选到它。
+    fireEvent.click(screen.getByRole("button", { name: "选择场景底图" }));
+    const sceneDialog = screen.getByRole("dialog", { name: "选择场景底图" });
+    fireEvent.click(within(sceneDialog).getByRole("button", { name: "顺手拍的场景" }));
+    fireEvent.click(within(sceneDialog).getByRole("button", { name: "确定" }));
+    expect(screen.getByText("顺手拍的场景")).toBeTruthy();
+  });
+
+  it("上传的类型就是槽位类型时直接选进槽位并关掉弹窗", async () => {
+    fetchJson.mockImplementation(async (url: string, init?: { method?: string }) => {
+      if (init?.method === "POST" && url === "/api/assets") {
+        return { asset: uploadedView("asset-uploaded-white", "刚拍的白底", "white") };
+      }
+      throw new Error(`未预期的请求：${url}`);
+    });
+    render(
+      <TaskWizard
+        assets={[whiteAsset]}
+        defaults={{ ratio: "4:3", material: "TPU", outputSize: "8K" }}
+        rules={[]}
+      />,
+    );
+    fireEvent.click(
+      within(screen.getByTestId("purpose-options")).getByRole("button", { name: /白底处理/ }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "选择白底底图" }));
+    const picker = screen.getByRole("dialog", { name: "选择白底底图" });
+    fireEvent.click(within(picker).getByRole("button", { name: "上传新素材" }));
+    const upload = screen.getByRole("dialog", { name: "上传素材" });
+    expect((within(upload).getByLabelText("素材类型") as HTMLSelectElement).value).toBe("white");
+    fireEvent.change(within(upload).getByLabelText("图片文件"), {
+      target: { files: [new File(["x"], "刚拍的白底.png", { type: "image/png" })] },
+    });
+    await act(async () => {
+      fireEvent.click(within(upload).getByRole("button", { name: "加入素材库" }));
+    });
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const slotCard = screen.getByRole("button", { name: "更换白底底图" });
+    expect(slotCard).toBeTruthy();
+    // 弹窗都关掉后焦点回到槽位卡上，键盘用户不用从页面顶端重新找起。
+    expect(document.activeElement).toBe(slotCard);
+    expect(screen.getByText("刚拍的白底")).toBeTruthy();
+    expect((screen.getByTestId("wizard-next") as HTMLButtonElement).disabled).toBe(false);
   });
 });
