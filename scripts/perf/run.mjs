@@ -38,7 +38,9 @@ const PG_USER = "sparkflow";
 const PG_PASSWORD = "sparkflow";
 const PG_DB = "sparkflow";
 const DEFAULT_API_SAMPLES = "20";
-const DEFAULT_PAGE_SAMPLES = "10";
+// 页面采样至少 20 次：p95 取第 ceil(0.95×n) 个，n=10 时正好是最大值，
+// 单个抖动样本就会把指标抬高；n=20 时取的是次大值，和接口采样保持一致。
+const DEFAULT_PAGE_SAMPLES = "20";
 
 /** 收到 SIGINT/SIGTERM 后置真：主流程的后续错误不再打印，交给信号清理收尾。 */
 let aborted = false;
@@ -389,7 +391,7 @@ async function measureApiP95(url, cookie, samples) {
   return p95(durations);
 }
 
-/** 页面性能：预热 1 次后串行采样 samples 次，取 navigation 的 loadEventEnd（毫秒）。 */
+/** 页面性能：预热 1 次并等网络空闲后串行采样 samples 次，取 navigation 的 loadEventEnd（毫秒）。 */
 async function measurePageP95(context, baseUrl, pathname, samples) {
   const page = await context.newPage();
   try {
@@ -415,6 +417,9 @@ async function measurePageP95(context, baseUrl, pathname, samples) {
     };
 
     await loadOnce();
+    // 预热只等到 load，背景缩略图（`?w=` 走 sharp）可能在 load 之后才请求完；
+    // 等网络空闲让这轮缩略处理落定，避免它抢占第一批样本的服务端 CPU。
+    await page.waitForLoadState("networkidle");
     const durations = [];
     for (let index = 0; index < samples; index += 1) {
       durations.push(await loadOnce());
