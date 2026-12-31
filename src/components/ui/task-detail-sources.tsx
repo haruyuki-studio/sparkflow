@@ -53,7 +53,7 @@ export function TaskDetailSources({ task }: TaskDetailSourcesProps) {
                 style={
                   asset.imageUrl
                     ? {
-                        backgroundImage: `url("${asset.imageUrl}")`,
+                        backgroundImage: `url("${asset.imageUrl}?w=400")`,
                         backgroundSize: "cover",
                         backgroundPosition: "center",
                       }
