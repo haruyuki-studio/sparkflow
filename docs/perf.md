@@ -23,8 +23,9 @@
 
 ### 页面性能 B（Playwright 无头 Chromium）
 
-预热 1 次后采样 `PERF_PAGE_SAMPLES`（默认 10）次，取 p95（毫秒）；
+预热 1 次并等网络空闲（背景缩略图加载完）后采样 `PERF_PAGE_SAMPLES`（默认 20）次，取 p95（毫秒）；
 计 `performance.getEntriesByType("navigation")[0].loadEventEnd`。
+默认 20 次是为了让 p95 落在排序末尾的次大值而不是单个最大值，避免一个抖动样本把整项抬成误报。
 
 | 编号 | 指标 | 单位 | 阈值 | 判定 |
 | --- | --- | --- | --- | --- |
@@ -122,4 +123,4 @@ node scripts/perf/run.mjs
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `PERF_SAMPLES` | `20` | A 类指标的采样次数（正整数） |
-| `PERF_PAGE_SAMPLES` | `10` | B 类指标的采样次数（正整数） |
+| `PERF_PAGE_SAMPLES` | `20` | B 类指标的采样次数（正整数） |
